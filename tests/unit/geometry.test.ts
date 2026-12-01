@@ -1,0 +1,62 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { fitCandidates, rankCandidates, type Correspondence } from "../../src/geometry";
+import type { Point, Pose } from "../../src/types";
+
+const piece = { width: 100, height: 80 };
+const reference = { width: 1000, height: 780 };
+const points: Point[] = [
+  { x: 16.5, y: 12.5 }, { x: 81.5, y: 30.5 }, { x: 23.5, y: 63.5 },
+  { x: 62.5, y: 70.5 }, { x: 43.5, y: 48.5 }, { x: 44.5, y: 19.5 },
+  { x: 73.5, y: 57.5 }, { x: 58.5, y: 30.5 }, { x: 31.5, y: 34.5 },
+];
+
+function project(source: Point, pose: Pose): Point {
+  const x = source.x - piece.width / 2;
+  const y = source.y - piece.height / 2;
+  return {
+    x: pose.x + pose.scale * (Math.cos(pose.angle) * x - Math.sin(pose.angle) * y),
+    y: pose.y + pose.scale * (Math.sin(pose.angle) * x + Math.cos(pose.angle) * y),
+  };
+}
+
+function matches(pose: Pose, score = 0.8, source = points): Correspondence[] {
+  return source.map((point) => ({ source: point, target: project(point, pose), score }));
+}
+
+test("retrouve le centre, l’échelle et la rotation en présence de points aberrants", () => {
+  const expected = { x: 700.25, y: 321.75, angle: -0.75, scale: 0.32 };
+  const outliers = points.map((point, i) => ({
+    source: point, target: { x: 10 + i * 75, y: 730 - i * i * 5 }, score: 0.9,
+  }));
+  const result = fitCandidates([...outliers, ...matches(expected)], piece, reference);
+  assert.equal(result.length, 1);
+  assert.equal(result[0].inliers, points.length);
+  for (const key of ["x", "y", "angle", "scale"] as const) {
+    assert.ok(Math.abs(result[0].pose[key] - expected[key]) < 0.0001, key);
+  }
+});
+
+test("préserve deux poses plausibles et fusionne les estimations de tuiles qui se chevauchent", () => {
+  const first = { x: 450, y: 320, angle: 0.3, scale: 0.7 };
+  const second = { x: 710, y: 260, angle: -1.5, scale: 0.8 };
+  const repeated = { ...first, x: first.x + 2, angle: first.angle + 0.06 };
+  const result = rankCandidates([
+    ...fitCandidates(matches(first), piece, reference),
+    ...fitCandidates(matches(repeated, 0.72), piece, reference),
+    ...fitCandidates(matches(second, 0.76), piece, reference),
+  ], piece);
+  assert.equal(result.length, 2);
+  assert.ok(Math.abs(result[0].pose.x - first.x) < 0.01);
+  assert.ok(Math.abs(result[1].pose.x - second.x) < 0.01);
+  assert.equal(fitCandidates([...matches(first), ...matches(second)], piece, reference).length, 2);
+});
+
+test("s’abstient avec des points alignés, dupliqués ou une pose hors de l’image", () => {
+  const pose = { x: 200, y: 100, angle: -0.2, scale: 0.4 };
+  assert.deepEqual(fitCandidates(matches(pose, 0.9, points.map(({ x }) => ({ x, y: 50 }))), piece, reference), []);
+  const good = matches(pose);
+  assert.deepEqual(fitCandidates(Array(10).fill(good[0]), piece, reference), []);
+  assert.deepEqual(fitCandidates(matches({ ...pose, x: -40 }), piece, reference), []);
+  assert.deepEqual(fitCandidates(good.slice(0, 5), piece, reference), []);
+});

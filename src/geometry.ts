@@ -1,0 +1,179 @@
+import type { Candidate, Point, Pose, Size } from "./types";
+
+export type Correspondence = { source: Point; target: Point; score: number };
+type Transform = { a: number; b: number; tx: number; ty: number };
+type Fit = { candidate: Candidate; inliers: Correspondence[] };
+const minInliers = 6;
+
+function project({ a, b, tx, ty }: Transform, { x, y }: Point): Point {
+  return { x: a * x - b * y + tx, y: b * x + a * y + ty };
+}
+
+function poseOf(t: Transform, piece: Size): Pose {
+  return {
+    ...project(t, { x: piece.width / 2, y: piece.height / 2 }),
+    scale: Math.hypot(t.a, t.b),
+    angle: Math.atan2(t.b, t.a),
+  };
+}
+
+function withinReference(t: Transform, piece: Size, reference: Size) {
+  const pose = poseOf(t, piece);
+  const side = pose.scale * Math.max(piece.width, piece.height);
+  if (side < 12 || side > 0.58 * Math.max(reference.width, reference.height)) return false;
+  if (pose.x < 0 || pose.y < 0 || pose.x > reference.width || pose.y > reference.height) return false;
+  const margin = 0.12 * side;
+  for (const x of [0, piece.width]) {
+    for (const y of [0, piece.height]) {
+      const p = project(t, { x, y });
+      if (p.x < -margin || p.y < -margin || p.x > reference.width + margin || p.y > reference.height + margin) return false;
+    }
+  }
+  return true;
+}
+
+function fromPair(first: Correspondence, second: Correspondence, minBaseline2: number): Transform | null {
+  const dx = second.source.x - first.source.x;
+  const dy = second.source.y - first.source.y;
+  const u = second.target.x - first.target.x;
+  const v = second.target.y - first.target.y;
+  const norm = dx * dx + dy * dy;
+  if (norm < minBaseline2) return null;
+  const a = (u * dx + v * dy) / norm;
+  const b = (v * dx - u * dy) / norm;
+  return {
+    a, b,
+    tx: first.target.x - a * first.source.x + b * first.source.y,
+    ty: first.target.y - b * first.source.x - a * first.source.y,
+  };
+}
+
+function refine(matches: Correspondence[], piece: Size): Transform | null {
+  let x = 0, y = 0, u = 0, v = 0;
+  for (const { source, target } of matches) {
+    x += source.x;
+    y += source.y;
+    u += target.x;
+    v += target.y;
+  }
+  x /= matches.length;
+  y /= matches.length;
+  u /= matches.length;
+  v /= matches.length;
+
+  let xx = 0, yy = 0, xy = 0, a = 0, b = 0;
+  for (const { source, target } of matches) {
+    const dx = source.x - x;
+    const dy = source.y - y;
+    const du = target.x - u;
+    const dv = target.y - v;
+    xx += dx * dx;
+    yy += dy * dy;
+    xy += dx * dy;
+    a += dx * du + dy * dv;
+    b += dx * dv - dy * du;
+  }
+  const norm = xx + yy;
+  // Require two-dimensional support across the piece, including on narrow crops.
+  const nx = xx / (piece.width ** 2 * matches.length);
+  const ny = yy / (piece.height ** 2 * matches.length);
+  const nxy = xy / (piece.width * piece.height * matches.length);
+  if (nx < 0.007 || ny < 0.007 || nx * ny - nxy ** 2 < 0.04 * (nx + ny) ** 2) return null;
+  a /= norm;
+  b /= norm;
+  return { a, b, tx: u - a * x + b * y, ty: v - b * x - a * y };
+}
+
+function support(t: Transform, matches: Correspondence[], piece: Size) {
+  const size = Math.hypot(t.a, t.b) * Math.max(piece.width, piece.height);
+  const tolerance = Math.min(8, Math.max(1.75, size * 0.095));
+  const seenSource = new Set<string>();
+  const seenTarget = new Set<string>();
+  const inliers: Correspondence[] = [];
+  let error = 0;
+  let weight = 0;
+  for (const match of matches) {
+    const { source, target, score } = match;
+    const p = project(t, source);
+    const squared = (p.x - target.x) ** 2 + (p.y - target.y) ** 2;
+    if (squared > tolerance ** 2) continue;
+    const sourceKey = `${source.x},${source.y}`;
+    const targetKey = `${target.x},${target.y}`;
+    if (seenSource.has(sourceKey) || seenTarget.has(targetKey)) continue;
+    seenSource.add(sourceKey);
+    seenTarget.add(targetKey);
+    inliers.push(match);
+    error += squared;
+    weight += score;
+  }
+  const rmse = Math.sqrt(error / inliers.length);
+  return { inliers, rmse, quality: weight / (1 + rmse / tolerance) };
+}
+
+function bestFit(matches: Correspondence[], piece: Size, reference: Size): Fit | null {
+  let best: Fit | null = null;
+  const minBaseline2 = (Math.min(piece.width, piece.height) * 0.2) ** 2;
+  const minimum = Math.max(minInliers, Math.ceil(matches.length * 0.10));
+  function evaluate(i: number, j: number) {
+    const estimate = fromPair(matches[i], matches[j], minBaseline2);
+    if (!estimate || !withinReference(estimate, piece, reference)) return;
+    const { inliers } = support(estimate, matches, piece);
+    if (inliers.length < minimum) return;
+    const transform = refine(inliers, piece);
+    if (!transform || !withinReference(transform, piece, reference)) return;
+    const result = support(transform, matches, piece);
+    if (result.inliers.length < minimum || !refine(result.inliers, piece)) return;
+    if (!best || result.quality > best.candidate.quality) {
+      best = { inliers: result.inliers, candidate: {
+        pose: poseOf(transform, piece), inliers: result.inliers.length, rmse: result.rmse, quality: result.quality,
+      } };
+    }
+  }
+
+  const leading = Math.min(matches.length, matches.length <= 56 ? 56 : 18);
+  for (let i = 0; i < leading; i++) {
+    for (let j = i + 1; j < leading; j++) evaluate(i, j);
+  }
+  if (matches.length > leading) {
+    let seed = 2171;
+    function sample() {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return Math.floor((seed / 2 ** 32) * matches.length);
+    }
+    for (let i = 0; i < 1450; i++) evaluate(sample(), sample());
+  }
+  return best;
+}
+
+export function rankCandidates(candidates: Candidate[], piece: Size): Candidate[] {
+  const sorted = [...candidates].sort((a, b) => b.quality - a.quality || b.inliers - a.inliers || a.rmse - b.rmse);
+  const selected: Candidate[] = [];
+  for (const candidate of sorted) {
+    if (candidate.quality < sorted[0].quality * 0.60) break;
+    const pose = candidate.pose;
+    const duplicate = selected.some(({ pose: other }) => {
+      const side = Math.max(piece.width, piece.height) * Math.max(pose.scale, other.scale);
+      const angle = Math.atan2(Math.sin(pose.angle - other.angle), Math.cos(pose.angle - other.angle));
+      return Math.hypot(pose.x - other.x, pose.y - other.y) < Math.max(2, 0.27 * side)
+        && Math.abs(angle) < Math.PI / 7 && Math.abs(Math.log(pose.scale / other.scale)) < 0.32;
+    });
+    if (!duplicate) selected.push(candidate);
+    if (selected.length === 3) break;
+  }
+  return selected;
+}
+
+export function fitCandidates(matches: Correspondence[], piece: Size, reference: Size): Candidate[] {
+  let remaining = matches.filter(({ score, source, target }) =>
+    score > 0 && [score, source.x, source.y, target.x, target.y].every(Number.isFinite),
+  ).sort((a, b) => b.score - a.score);
+  const candidates: Candidate[] = [];
+  while (remaining.length >= minInliers && candidates.length < 3) {
+    const fit = bestFit(remaining, piece, reference);
+    if (!fit) break;
+    candidates.push(fit.candidate);
+    const explained = new Set(fit.inliers);
+    remaining = remaining.filter((match) => !explained.has(match));
+  }
+  return rankCandidates(candidates, piece);
+}

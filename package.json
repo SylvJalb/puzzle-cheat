@@ -1,0 +1,38 @@
+{
+  "name": "puzzle-cheat",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "dev": "node scripts/build-worker.mjs && NEXT_TELEMETRY_DISABLED=1 next dev",
+    "build": "node scripts/build-worker.mjs && NEXT_TELEMETRY_DISABLED=1 next build",
+    "preview": "node scripts/serve.mjs",
+    "models": "node scripts/install-models.mjs",
+    "models:browser": "node scripts/install-browser-models.mjs",
+    "lint": "eslint .",
+    "typecheck": "NEXT_TELEMETRY_DISABLED=1 next typegen && tsc --noEmit",
+    "test": "node --import tsx --test --experimental-test-isolation=none tests/unit/*.test.ts",
+    "test:e2e": "playwright test --project=desktop --project=mobile",
+    "test:android": "node scripts/build-worker.mjs --probe && FLEXGLUE_ANDROID=1 PLAYWRIGHT_JSON_OUTPUT_FILE=.qa/android-results.json playwright test --reporter=list,json --project=android-usb --repeat-each=3 --max-failures=1 --output=.qa/android-results",
+    "test:flexglue": "node scripts/build-worker.mjs --probe && PLAYWRIGHT_JSON_OUTPUT_FILE=.qa/flexglue-results.json playwright test --reporter=list,json --project=flexglue --output=.qa/flexglue-results"
+  },
+  "dependencies": {
+    "next": "16.4.6",
+    "onnxruntime-web": "1.31.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.1",
+    "@types/node": "22.20.5",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "esbuild": "0.28.2",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.4.6",
+    "fake-indexeddb": "6.2.8",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3"
+  }
+}

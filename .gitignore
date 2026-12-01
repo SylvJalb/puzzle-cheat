@@ -1,1 +1,15 @@
 .env
+.env.local
+node_modules/
+/.next/
+/out/
+/next-env.d.ts
+*.tsbuildinfo
+/.flexglue/
+/public/inference/
+/public/models/
+*.onnx
+*.pth
+/test-results/
+/playwright-report/
+/.qa/
