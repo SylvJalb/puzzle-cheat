@@ -50,7 +50,9 @@ npm run test:flexglue
 
 `test:e2e` couvre l’interface avec des réponses FlexGlue simulées sur desktop et mobile émulé. `test:flexglue` lance Chromium avec les ONNX réels. `FLEXGLUE_PERF_GATE=1 npm run test:flexglue` impose moins de 60 s pour chaque pièce, du début de l’import à la fin de l’animation ou à l’affichage de l’abstention.
 
-Pour le même contrôle sur téléphone physique, branchez un Android récent avec débogage USB autorisé, déverrouillez-le et ouvrez Chrome. Exécutez `adb devices -l` puis `npm run test:android`. Le test ouvre son propre onglet et utilise un tunnel USB vers le serveur statique local. Il vérifie chaque essai sur trois passages, à froid et avec la référence en cache. Les résultats incluent le modèle matériel, la version de Chrome et les temps mesurés sur le téléphone. [Mesures et procédures](docs/validation.md).
+Sur Pixel 9, l’estimation est d’environ **30 s pour la première pièce et 15 s pour la suivante** sur le même puzzle, avec quatre threads WASM et hors téléchargement initial. [Mesures et méthode d’estimation](docs/validation.md#estimation-sur-pixel-9).
+
+Un banc facultatif permet aussi de mesurer un Android physique. Avec le débogage USB autorisé et Chrome ouvert sur l’appareil déverrouillé, `npm run test:android` teste trois passages via un tunnel vers le serveur local et consigne le modèle, la version de Chrome et les durées.
 
 ## Outil Python historique
 

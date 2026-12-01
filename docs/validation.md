@@ -70,7 +70,30 @@ Sur la paire Berlin, l’initialisation a pris 2,4 à 2,5 s et le calcul des deu
 
 Sur le même processeur, le serveur de test sans en-têtes COOP/COEP a forcé le parcours WASM à un thread. L’import de la première pièce jusqu’à la pose a pris 50,6 s et celui de la seconde 29,3 s. Les contrôles de centre, d’angle et d’échelle ont tous réussi. Pour répéter cet essai, utiliser `FLEXGLUE_QA_SINGLE_THREAD=1 FLEXGLUE_PERF_GATE=1 npm run test:flexglue -- -g 'deux pièces'` sur un port libre.
 
-**Téléphone physique.** Le 1ᵉʳ décembre 2026, `adb devices -l`, `adb mdns services` et l’inventaire USB de l’hôte n’ont indiqué aucun téléphone. `PORT=4181 npm run test:android -- -g 'deux pièces'` s’est arrêté avant l’inférence sur `adb -d get-state` avec `error: no devices found`. Le délai de 60 s sur un Pixel 9 ou un autre smartphone récent reste à mesurer. La validation sur appareil utilise des fixtures connues et un serveur local via USB.
+### Estimation sur Pixel 9
+
+Le 1ᵉʳ décembre 2026, trois passages supplémentaires ont placé les deux pièces tournées sur le **Dell XPS 13 9360** de ce projet. `lscpu` identifie un Intel Core i7-8550U à quatre cœurs physiques et huit threads. Chromium 156.0.8078.4 a exécuté les vrais ONNX sur quatre threads WASM. Les six poses ont passé les contrôles de centre, d’angle et d’échelle.
+
+| Depuis l’import de la pièce jusqu’à l’affichage de la pose | Dell, passage 1 | Passage 2 | Passage 3 | Pixel 9, estimation hors téléchargement réseau |
+| --- | ---: | ---: | ---: | --- |
+| Première pièce, moteur démarré à froid et cinq vues du puzzle à calculer | 25,6 s | 26,1 s | 26,5 s | **Environ 30 s** (20 à 40 s) |
+| Deuxième pièce du même puzzle, cinq vues en cache | 13,0 s | 15,4 s | 14,8 s | **Environ 15 s** (10 à 25 s) |
+
+Un résultat public Geekbench 6.3.0 donne 4 045 points multicœur pour le même modèle de Dell sous Linux. Deux résultats de la même version sur Pixel 9 donnent 3 093 et 4 437 points. Cette comparaison porte sur le CPU, qui exécute FlexGlue dans le navigateur. [Dell XPS 13 9360](https://browser.geekbench.com/v6/cpu/6408286) · [Pixel 9 à 3 093 points](https://browser.geekbench.com/v6/cpu/9662629) · [Pixel 9 à 4 437 points](https://browser.geekbench.com/v6/cpu/8323573).
+
+Pour chaque passage, le temps du descripteur et du matcher est multiplié par le rapport des scores Dell / Pixel (0,91 à 1,31). La préparation et l’affichage gardent leur durée locale. Le calcul donne 23,6 à 33,4 s pour la première pièce et 11,9 à 19,8 s pour la suivante. Les fourchettes du tableau sont élargies pour tenir compte de la chauffe et des différences d’exécution de WASM entre ARM et x86. Elles supposent quatre threads et les en-têtes COOP/COEP activés.
+
+À la première visite, les modèles et le moteur représentent 65,9 Mo avec Brotli. Leur transfert seul demande environ 11 s à 50 Mbit/s ou 53 s à 10 Mbit/s. Une première recherche sur connexion lente peut ainsi dépasser une minute.
+
+La commande Playwright enregistre les mesures des trois passages dans `.qa/pixel9-estimate.json`.
+
+```bash
+node scripts/build-worker.mjs --probe
+PORT=4183 FLEXGLUE_PERF_GATE=1 PLAYWRIGHT_BROWSERS_PATH=.qa/browsers \
+  PLAYWRIGHT_JSON_OUTPUT_FILE=.qa/pixel9-estimate.json \
+  ./node_modules/.bin/playwright test --project=flexglue --reporter=list,json \
+  --repeat-each=3 --output=.qa/pixel9-estimate -g 'deux pièces'
+```
 
 ## Reproduire les vérifications
 
