@@ -14,7 +14,8 @@
     "typecheck": "NEXT_TELEMETRY_DISABLED=1 next typegen && tsc --noEmit",
     "test": "node --import tsx --test --experimental-test-isolation=none tests/unit/*.test.ts",
     "test:e2e": "playwright test --project=desktop --project=mobile",
-    "test:flexglue": "node scripts/build-worker.mjs --probe && playwright test --project=flexglue --output=.qa/flexglue-results"
+    "test:android": "node scripts/build-worker.mjs --probe && FLEXGLUE_ANDROID=1 PLAYWRIGHT_JSON_OUTPUT_FILE=.qa/android-results.json playwright test --reporter=list,json --project=android-usb --repeat-each=3 --max-failures=1 --output=.qa/android-results",
+    "test:flexglue": "node scripts/build-worker.mjs --probe && PLAYWRIGHT_JSON_OUTPUT_FILE=.qa/flexglue-results.json playwright test --reporter=list,json --project=flexglue --output=.qa/flexglue-results"
   },
   "dependencies": {
     "next": "16.4.6",

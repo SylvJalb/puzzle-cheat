@@ -9,6 +9,7 @@ export type SearchRequest = { id: number; reference: Reference; cutout: Photo };
 export type SearchResult = {
   candidates: Candidate[];
   elapsedMs: number;
+  timings: { preparationMs: number; descriptorMs: number; matcherMs: number };
   cachedViews: number;
   searchedViews: number;
 };

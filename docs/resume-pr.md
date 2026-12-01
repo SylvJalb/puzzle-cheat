@@ -1,16 +1,9 @@
-# Refonte web de Puzzle Cheat
+# Atelier de puzzle et FlexGlue quantifié
 
-## Contenu
+**Je recommande une revue en brouillon jusqu’au chronométrage sur téléphone physique.**
 
-- Atelier Next.js statique en français avec import de la référence, prise de vue d’une pièce, détourage local et aperçu animé des poses.
-- Un puzzle actif dans IndexedDB. Seules les poses confirmées sont conservées et une nouvelle référence valide remplace le puzzle après confirmation.
-- FlexGlue v0.1 exécuté dans un worker avec progression, annulation et cache des descripteurs. L’export navigateur 256 px vient du checkpoint upstream épinglé, avec installation et empreintes SHA256 locales.
-- Outil Python historique et images d’exemple conservés. Versionnement des deux skills du dépôt.
+L’atelier Next.js statique importe une référence et détoure localement la photo d’une pièce. Il anime les poses trouvées, permet de parcourir les hypothèses et sauvegarde les confirmations dans IndexedDB. Une nouvelle référence valide remplace le puzzle après confirmation. Le dépôt conserve l’outil Python historique, ses fixtures et les deux skills du projet.
 
-## Vérification
+FlexGlue utilise le checkpoint officiel épinglé, le descripteur DINOv3 et la tête entraînée de la troisième couche. La quantification locale INT4/INT8 ramène les deux ONNX de 546,2 à 69,3 Mo. Le serveur statique transfère 62,6 Mo de modèles avec Brotli. Le worker vérifie leurs SHA256 et réutilise cinq descripteurs de référence sur la pièce suivante.
 
-`npm run build`, `npm run typecheck`, `npm run lint`, 11 tests unitaires et six parcours Playwright avec moteur simulé passent. L’inférence réelle dans Chromium WASM a produit 63 correspondances sur Berlin, retrouvé deux pièces synthétiques tournées à des échelles différentes et proposé deux poses lors d’un essai avec motif répété et perspective légère. Le deuxième essai sur le même puzzle a réutilisé cinq descripteurs de référence. Les commandes et mesures sont détaillées dans le [rapport de validation](validation.md).
-
-## Compatibilité et limites
-
-Chromium de bureau avec WASM multithread a été vérifié. Le matcher officiel 512 échoue en WASM, et WebGPU matériel reste à valider. L’export navigateur pèse environ 546 Mo et les recherches mesurées durent de 94 à 153 s. La PR est prête pour une revue technique sur cette configuration. Une annonce de compatibilité mobile demande un essai d’inférence sur téléphone avec des photos de pièces physiques.
+La compilation statique, TypeScript, le lint, 14 tests unitaires et six parcours d’interface passent. Les cinq tests réels passent deux fois dans Chromium WASM sur un Core i7. La première pièce prend 25,8 à 28,2 s et la suivante 14,8 à 16,5 s. Les essais retrouvent la petite pièce tournée, deux occurrences d’un motif, ainsi qu’une pièce assombrie d’une seconde référence. Le moteur s’abstient pour une pièce étrangère. Le banc mesure de l’import à la fin de l’animation et applique le seuil de 60 s à chaque pièce. `npm run test:android` exécute ce contrôle par USB et consigne le modèle, la version de Chrome et les durées. ADB n’a détecté aucun smartphone sur ce poste. Le délai sur Pixel 9 et l’inférence WebGPU matérielle restent à vérifier. [Commandes, mesures et limites](validation.md).

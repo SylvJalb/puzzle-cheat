@@ -48,6 +48,7 @@ async function search({ id, reference: photo, cutout }: SearchRequest) {
     scope.postMessage({ id, event: "progress", progress });
   }
   let lastProgress = 0;
+  const timings = { preparationMs: 0, descriptorMs: 0, matcherMs: 0 };
   if (!runtime) {
     const modelDirectory = new URL("../models/", import.meta.url);
     const models = await browserModels(modelDirectory);
@@ -66,6 +67,7 @@ async function search({ id, reference: photo, cutout }: SearchRequest) {
       },
       onPrepare: () => report({ stage: "prepare" }),
     });
+    timings.preparationMs = Math.round(performance.now() - start);
   }
   if (referenceId !== photo.id || !reference) {
     for (const { tensor } of views.values()) tensor.dispose();
@@ -83,12 +85,18 @@ async function search({ id, reference: photo, cutout }: SearchRequest) {
 
   if (points.length >= 6) {
     report({ stage: "match", current: 1, total: regions.length });
+    const pieceStart = performance.now();
     const query = await runtime.describe(piece.image, points);
+    timings.descriptorMs = Math.round(performance.now() - pieceStart);
     try {
       for (const [index, region] of regions.entries()) {
         report({ stage: "match", current: index + 1, total: regions.length });
+        const viewStart = performance.now();
         const target = await describeReference(runtime, reference, region, index);
+        const matchStart = performance.now();
+        timings.descriptorMs += Math.round(matchStart - viewStart);
         const { pairs } = await runtime.match(query, target, 5, 0.12);
+        timings.matcherMs += Math.round(performance.now() - matchStart);
         const mapped = pairs.map(({ source, target, score }) => ({
           source: { x: source.x - piece.x, y: source.y - piece.y },
           target: { x: target.x + region.x, y: target.y + region.y },
@@ -105,6 +113,7 @@ async function search({ id, reference: photo, cutout }: SearchRequest) {
     id, event: "result", result: {
       candidates: rankCandidates(candidates, cutout),
       elapsedMs: Math.round(performance.now() - start),
+      timings,
       cachedViews,
       searchedViews,
     },

@@ -1,6 +1,7 @@
 {
   "upstream": "cvg/FlexGlue",
   "commit": "99920296d082c9405ebfd612d674efe288e74881",
+  "sourceSha256": "bb97202b194a0c87e1364cc37b96b4244e1f3edf1c92390808462c8c9e982fc8",
   "release": "v0.1",
   "checkpoint": {
     "name": "flexglue.pth",
@@ -23,10 +24,19 @@
     "sha256": "f81cb68f27367171728c2c51ea5b60acab348520bc12154d4a3befa79f2dfe11"
   },
   "browser": {
-    "side": 256,
-    "descriptor": "flexglue_descriptor_web256.onnx",
-    "matcher": "flexglue_matcher_web256.onnx",
-    "estimatedBytes": 546198352
+    "profile": "w4-224-3",
+    "side": 224,
+    "layers": 3,
+    "descriptor": {
+      "name": "flexglue_descriptor_d480fa5eb66bcfc4.onnx",
+      "bytes": 58929317,
+      "sha256": "d480fa5eb66bcfc4888a453f54340a21c29f625b7c0ab8ebd7070c4f6282ea24"
+    },
+    "matcher": {
+      "name": "flexglue_matcher_6225d04ab15fdb6b.onnx",
+      "bytes": 10345950,
+      "sha256": "6225d04ab15fdb6b8258785558c1fc5d557f4eebddf8fb0076c4beb2018740e7"
+    }
   },
   "samples": [
     { "name": "berlin1.jpg", "sha256": "c48d94f7f6f30fbb2802e9aeeea73c2982e600b561c15c744c7f83de9ed026b2" },

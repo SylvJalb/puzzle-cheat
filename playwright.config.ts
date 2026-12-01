@@ -16,6 +16,7 @@ export default defineConfig({
   projects: [
     { name: "desktop", testMatch: "workbench.spec.ts", use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 1000 } } },
     { name: "mobile", testMatch: "workbench.spec.ts", use: { ...devices["Pixel 7"], reducedMotion: "reduce" } },
+    ...(process.env.FLEXGLUE_ANDROID === "1" ? [{ name: "android-usb", testMatch: "flexglue.spec.ts" }] : []),
     {
       name: "flexglue", testMatch: "flexglue.spec.ts",
       use: {

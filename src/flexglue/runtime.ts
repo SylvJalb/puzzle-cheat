@@ -1,7 +1,7 @@
-import * as ort from "onnxruntime-web/webgpu";
+import * as ort from "onnxruntime-web/wasm";
 import type { Point, Raster, Size } from "../types";
 import { descriptorInput, pointInput } from "./input";
-import { MissingModel, officialModels, type ModelBundle } from "./models";
+import { readModelBytes, officialModels, type ModelBundle } from "./models";
 
 export type Backend = "wasm" | "webgpu";
 type Model = ModelBundle["descriptor"];
@@ -14,33 +14,6 @@ type LoaderOptions = {
   onBytes?: (bytes: number) => void;
   onPrepare?: () => void;
 };
-
-async function load(model: Model, directory: URL, onBytes: (received: number) => void) {
-  const response = await fetch(new URL(model.name, directory), { redirect: "error", credentials: "same-origin" });
-  if (!response.ok || !response.body) throw new MissingModel(`${model.name} (HTTP ${response.status})`);
-  const length = response.headers.get("content-length");
-  if (length && Number(length) !== model.bytes && !response.headers.get("content-encoding")) {
-    throw new MissingModel(`${model.name} (taille inattendue)`);
-  }
-  const reader = response.body.getReader();
-  const bytes = new Uint8Array(model.bytes);
-  let received = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (received + value.length > bytes.length) throw new MissingModel(`${model.name} (taille inattendue)`);
-      bytes.set(value, received);
-      received += value.length;
-      onBytes(received);
-    }
-  } finally {
-    if (received !== bytes.length) await reader.cancel();
-    reader.releaseLock();
-  }
-  if (received !== bytes.length) throw new MissingModel(`${model.name} (fichier incomplet)`);
-  return bytes;
-}
 
 export async function webGpuAdapter() {
   const gpu = (navigator as Navigator & {
@@ -68,13 +41,13 @@ export class FlexGlueRuntime {
     if (backend === "webgpu" && !await webGpuAdapter()) throw new Error("Adaptateur WebGPU indisponible.");
     const options: ort.InferenceSession.SessionOptions = {
       executionProviders: backend === "webgpu" ? ["webgpu", "wasm"] : ["wasm"],
-      graphOptimizationLevel: "basic",
+      graphOptimizationLevel: backend === "wasm" ? "all" : "basic",
       enableCpuMemArena: false,
       enableMemPattern: false,
       logSeverityLevel: 3,
     };
     async function open(model: Model, offset: number) {
-      const bytes = await load(model, modelDirectory, (received) => onBytes(offset + received));
+      const bytes = await readModelBytes(model, modelDirectory, (received) => onBytes(offset + received));
       onPrepare?.();
       return await ort.InferenceSession.create(bytes, options);
     }

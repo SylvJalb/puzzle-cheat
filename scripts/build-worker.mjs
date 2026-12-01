@@ -1,28 +1,32 @@
-import { copyFile, mkdir } from "node:fs/promises";
+import { copyFile, mkdir, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import { precompress } from "./brotli.mjs";
 
 const root = new URL("../", import.meta.url);
-const runtime = new URL("./", import.meta.resolve("onnxruntime-web/webgpu"));
 const assets = new URL("public/inference/", root);
+const probe = process.argv.includes("--probe");
+const gpuProbe = probe && process.env.FLEXGLUE_BACKEND === "webgpu";
 
-await mkdir(assets, { recursive: true });
-await Promise.all(["ort-wasm-simd-threaded.asyncify.mjs", "ort-wasm-simd-threaded.asyncify.wasm"].map(
-  (file) => copyFile(new URL(file, runtime), new URL(file, assets)),
-));
-
-const target = process.argv[2] === "--probe"
-  ? ["tests/e2e/flexglue-probe.ts", ".qa/flexglue-probe.mjs"]
-  : ["src/flexglue/worker.ts", "public/inference/flexglue-worker.mjs"];
+if (!probe) {
+  await mkdir(assets, { recursive: true });
+  for (const ext of ["mjs", "wasm"]) {
+    const name = `ort-wasm-simd-threaded.${ext}`;
+    await copyFile(fileURLToPath(import.meta.resolve(`onnxruntime-web/${name}`)), new URL(name, assets));
+    await rm(new URL(`ort-wasm-simd-threaded.asyncify.${ext}`, assets), { force: true });
+  }
+  await precompress(fileURLToPath(new URL("ort-wasm-simd-threaded.wasm", assets)));
+}
 
 await build({
   absWorkingDir: fileURLToPath(root),
-  entryPoints: [target[0]],
-  outfile: target[1],
+  entryPoints: [probe ? "tests/e2e/flexglue-probe.ts" : "src/flexglue/worker.ts"],
+  outfile: probe ? ".qa/flexglue-probe.mjs" : "public/inference/flexglue-worker.mjs",
   platform: "browser",
   format: "esm",
   target: "es2022",
   conditions: ["onnxruntime-web-use-extern-wasm"],
+  alias: gpuProbe ? { "onnxruntime-web/wasm": "onnxruntime-web/webgpu" } : {},
   bundle: true,
   minify: true,
 });

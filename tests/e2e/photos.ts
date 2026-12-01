@@ -24,9 +24,9 @@ export async function makeRepeatedReference(page: Page) {
 
 export async function makePhoto(page: Page, options: {
   x?: number; y?: number; width?: number; height?: number; angle?: number; magnification?: number;
-  empty?: boolean; perspective?: number;
-} = {}) {
-  const reference = (await readFile(referencePath)).toString("base64");
+  empty?: boolean; perspective?: number; brightness?: number;
+} = {}, sourcePath = referencePath) {
+  const reference = (await readFile(sourcePath)).toString("base64");
   const png = await page.evaluate(async ({ reference, options }) => {
     const {
       x = 420, y = 520, width = 148, height = 118, angle = -0.48, magnification = 1.35, empty = false, perspective = 0,
@@ -48,6 +48,7 @@ export async function makePhoto(page: Page, options: {
       context.ellipse(0, -height / 2, 15, 11, 0, 0, Math.PI * 2);
       context.ellipse(0, height / 2, 15, 11, 0, 0, Math.PI * 2);
       context.clip();
+      if (options.brightness !== undefined) context.filter = `brightness(${options.brightness})`;
       context.drawImage(image, x - (width + 4) / 2, y - (height + 24) / 2, width + 4, height + 24,
         -(width + 4) / 2, -(height + 24) / 2, width + 4, height + 24);
     }

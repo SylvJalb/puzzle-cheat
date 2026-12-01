@@ -23,6 +23,7 @@ const types = {
 function route(path) {
   if (path.startsWith("/models/")) return resolve(root, ".flexglue/models", path.slice(8));
   if (qa) {
+    if (/^\/inference\/ort-wasm-simd-threaded\.asyncify\.(mjs|wasm)$/.test(path)) return fileURLToPath(import.meta.resolve(`onnxruntime-web/${path.slice(11)}`));
     if (path === "/probe.mjs") return resolve(root, ".qa/flexglue-probe.mjs");
     if (/^\/fixtures\/berlin[12]\.jpg$/.test(path)) return resolve(root, ".flexglue", path.slice(1));
   }
@@ -30,8 +31,10 @@ function route(path) {
 }
 
 createServer(async (request, response) => {
-  response.setHeader("Cross-Origin-Opener-Policy", "same-origin");
-  response.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
+  if (!qa || process.env.FLEXGLUE_QA_SINGLE_THREAD !== "1") {
+    response.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+    response.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
+  }
   response.setHeader("Cross-Origin-Resource-Policy", "same-origin");
   response.setHeader("X-Content-Type-Options", "nosniff");
   if (request.method !== "GET" && request.method !== "HEAD") {
@@ -41,12 +44,31 @@ createServer(async (request, response) => {
   try {
     const path = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
     if (path.split("/").some((part) => part.startsWith(".")) || path.includes("\\")) throw new Error("Route invalide");
-    if (path.startsWith("/models/") && !/^\/models\/(flexglue_[a-z0-9_]+\.onnx|flexglue-web256\.json)$/.test(path)) {
+    if (path.startsWith("/models/") && !/^\/models\/(flexglue_[a-z0-9_]+\.onnx|flexglue-mobile\.json)$/.test(path)) {
       throw new Error("Route invalide");
+    }
+    const pinnedModel = /^\/models\/flexglue_(descriptor|matcher)_[a-f0-9]{16}\.onnx$/.test(path);
+    if (pinnedModel) {
+      response.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    } else if (path === "/models/flexglue-mobile.json") {
+      response.setHeader("Cache-Control", "no-cache");
     }
     const file = route(path);
     if (!file.startsWith(resolve(root) + sep)) throw new Error("Route invalide");
-    const info = await stat(file);
+    let representation = file;
+    if (pinnedModel || path === "/inference/ort-wasm-simd-threaded.wasm") {
+      response.setHeader("Vary", "Accept-Encoding");
+      const encodings = (request.headers["accept-encoding"] ?? "").split(",");
+      const brotli = encodings.some((entry) => {
+        const [name, quality = "q=1"] = entry.trim().toLowerCase().split(/\s*;\s*/);
+        return name === "br" && Number(quality.replace(/^q=/, "")) > 0;
+      });
+      if (brotli && (await stat(`${file}.br`).catch(() => undefined))?.isFile()) {
+        representation = `${file}.br`;
+        response.setHeader("Content-Encoding", "br");
+      }
+    }
+    const info = await stat(representation);
     if (!info.isFile()) throw new Error("Fichier indisponible");
     response.writeHead(200, {
       "Content-Type": types[extname(file)] ?? "application/octet-stream",
@@ -54,12 +76,14 @@ createServer(async (request, response) => {
     });
     if (request.method === "HEAD") response.end();
     else {
-      const stream = createReadStream(file);
+      const stream = createReadStream(representation);
       stream.on("error", () => response.destroy());
       response.on("close", () => stream.destroy());
       stream.pipe(response);
     }
   } catch {
+    response.removeHeader("Content-Encoding");
+    response.setHeader("Cache-Control", "no-store");
     response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" }).end("Fichier indisponible");
   }
 }).listen(port, "127.0.0.1", () => console.log(`Puzzle Cheat · http://127.0.0.1:${port}`));

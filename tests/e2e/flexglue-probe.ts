@@ -24,14 +24,22 @@ function grid({ width, height }: Raster) {
   return points;
 }
 
-export async function berlin(backend: Backend, variant: "browser" | "official") {
+// Retained FP32 conversion from the first browser version, for like-for-like comparisons.
+const reference256 = {
+  side: 256,
+  descriptor: { name: "flexglue_descriptor_web256.onnx", bytes: 359445036, sha256: "f46f1f2394cdc04406dfe491285f284e5dab351ce1317dec87cba06ef3bccf36" },
+  matcher: { name: "flexglue_matcher_web256.onnx", bytes: 186753316, sha256: "1d6f7fe3267caeb66da69ed6b60a8292004b2bf2c99f49852f47941e5a1e672f" },
+};
+
+export type Variant = "browser" | "official" | "reference256";
+export async function berlin(backend: Backend, variant: Variant) {
   const start = performance.now();
   const modelDirectory = new URL("/models/", location.href);
   const runtime = await FlexGlueRuntime.create({
     backend,
     assetDirectory: new URL("/inference/", location.href),
     modelDirectory,
-    models: variant === "browser" ? await browserModels(modelDirectory) : officialModels,
+    models: variant === "browser" ? await browserModels(modelDirectory) : { official: officialModels, reference256 }[variant],
   });
   const created = performance.now();
   const images = await Promise.all([read("/fixtures/berlin1.jpg"), read("/fixtures/berlin2.jpg")]);
@@ -46,7 +54,7 @@ export async function berlin(backend: Backend, variant: "browser" | "official") 
   features.forEach(({ tensor }) => tensor.dispose());
   await runtime.release();
   return {
-    backend,
+    backend, variant,
     initializationMs: Math.round(created - start),
     descriptionMs: Math.round(described - created),
     coldMs: Math.round(cold - described),

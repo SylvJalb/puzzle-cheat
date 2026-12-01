@@ -20,7 +20,7 @@ type Attempt =
   | ({ stage: "result"; candidates: Candidate[]; index: number } & Prepared);
 
 const store = createPuzzleStore();
-const modelSize = Math.round(pin.browser.estimatedBytes / 1e6);
+const modelSize = Math.round((pin.browser.descriptor.bytes + pin.browser.matcher.bytes) / 1e6);
 const accept = "image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif";
 const readError = "Le stockage local est indisponible. Autorisez-le puis rechargez la page.";
 
@@ -33,7 +33,7 @@ function storageMessage(error: unknown) {
 function downloadStatus(progress: Progress | undefined) {
   if (!progress || progress.stage === "prepare") return "Préparation de FlexGlue…";
   if (progress.stage === "match") return `Comparaison avec la référence · Vue ${progress.current} sur ${progress.total}`;
-  return `Modèles · ${(progress.bytes / 1e6).toFixed(1).replace(".", ",")} Mo reçus sur ${(progress.total / 1e6).toFixed(1).replace(".", ",")} Mo`;
+  return `Modèles · ${(progress.bytes / 1e6).toFixed(1).replace(".", ",")} Mo lus sur ${(progress.total / 1e6).toFixed(1).replace(".", ",")} Mo`;
 }
 
 function nextPaint() {
@@ -237,7 +237,7 @@ export function Workbench() {
           {attempt.stage === "bad" && <p role="alert" className="notice">{attempt.message}</p>}
 
           {attempt.stage === "ready" && <>
-            <p className="model-note">FlexGlue (export navigateur 256 px) charge environ {modelSize} Mo de modèles à la première recherche. Le calcul se fait sur cet appareil.</p>
+            <p className="model-note">La première recherche charge {modelSize} Mo de modèles FlexGlue. Le calcul se fait sur cet appareil.</p>
             {attempt.message && <p className="notice" role="status">{attempt.message}</p>}
             <button className="primary" disabled={saving} onClick={() => void search()}>Rechercher sur le puzzle</button>
           </>}
