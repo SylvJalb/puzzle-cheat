@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
-import pin from "../../models/flexglue.json";
 import { SearchClient, SearchError } from "../flexglue/client";
-import type { Progress } from "../flexglue/protocol";
+import type { Failure, Progress } from "../flexglue/protocol";
 import { cutoutCanvas, encodePhoto, PhotoError, readPhoto } from "../photos";
 import { segmentPiece } from "../segmentation";
 import { createPuzzleStore, PuzzleChanged, type Puzzle } from "../storage";
@@ -15,25 +14,30 @@ type Attempt =
   | { stage: "idle" | "reading" }
   | { stage: "cutting"; raw: Photo }
   | { stage: "bad"; raw?: Photo; message: string }
-  | ({ stage: "ready"; message?: string } & Prepared)
+  | ({ stage: "ready"; feedback?: { message: string; error: boolean } } & Prepared)
   | ({ stage: "searching"; progress?: Progress } & Prepared)
   | ({ stage: "result"; candidates: Candidate[]; index: number } & Prepared);
 
 const store = createPuzzleStore();
-const modelSize = Math.round((pin.browser.descriptor.bytes + pin.browser.matcher.bytes) / 1e6);
 const accept = "image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif";
-const readError = "Le stockage local est indisponible. Autorisez-le puis rechargez la page.";
+const readError = "Impossible d’ouvrir votre puzzle. Rechargez la page ou essayez un autre navigateur.";
+const searchMessages: Record<Failure, string> = {
+  assets: "La recherche est momentanément indisponible. Réessayez un peu plus tard.",
+  runtime: "La recherche n’a pas abouti. Réessayez ou ouvrez PieceSpot dans un autre navigateur.",
+  timeout: "La recherche prend trop de temps. Réessayez dans quelques instants.",
+  cancelled: "Recherche arrêtée.",
+};
 
 function storageMessage(error: unknown) {
   if (error instanceof PuzzleChanged) return "Le puzzle a changé dans un autre onglet. Rechargez la page.";
-  if (error instanceof DOMException && error.name === "QuotaExceededError") return "Le stockage du navigateur est plein.";
+  if (error instanceof DOMException && error.name === "QuotaExceededError") return "Il manque de place sur cet appareil pour enregistrer le puzzle.";
   return "Impossible d’enregistrer le puzzle sur cet appareil. Réessayez.";
 }
 
-function downloadStatus(progress: Progress | undefined) {
-  if (!progress || progress.stage === "prepare") return "Préparation de FlexGlue…";
-  if (progress.stage === "match") return `Comparaison avec la référence · Vue ${progress.current} sur ${progress.total}`;
-  return `Modèles · ${(progress.bytes / 1e6).toFixed(1).replace(".", ",")} Mo lus sur ${(progress.total / 1e6).toFixed(1).replace(".", ",")} Mo`;
+function searchStatus(progress: Progress | undefined) {
+  if (progress?.stage === "download") return "Chargement de la recherche…";
+  if (progress?.stage === "match") return "Recherche de l’emplacement…";
+  return "Préparation de la recherche…";
 }
 
 function nextPaint() {
@@ -47,6 +51,7 @@ export function Workbench() {
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
   const [attempt, setAttempt] = useState<Attempt>({ stage: "idle" });
+  const [hasSearched, setHasSearched] = useState(false);
   const engine = useRef<SearchClient | null>(null);
   const operation = useRef(0);
   const referenceInput = useRef<HTMLInputElement>(null);
@@ -64,8 +69,9 @@ export function Workbench() {
     let active = true;
     store.restore().then((restored) => {
       if (active) setPuzzle(restored);
-    }).catch(() => {
+    }).catch((error: unknown) => {
       if (active) {
+        console.error("[PieceSpot] Ouverture du puzzle", error);
         setCanSave(false);
         setNotice(readError);
       }
@@ -93,6 +99,7 @@ export function Workbench() {
       setPuzzle({ reference, placements: [] });
       setAttempt({ stage: "idle" });
     } catch (error) {
+      console.error("[PieceSpot] Import de l’image de référence", error);
       setNotice(error instanceof PhotoError ? error.message : storageMessage(error));
     } finally {
       setSaving(false);
@@ -113,11 +120,13 @@ export function Workbench() {
       if (operation.current !== id) return;
       const ctx = canvas.getContext("2d")!;
       const segmented = segmentPiece(ctx.getImageData(0, 0, canvas.width, canvas.height));
-      if (!segmented) throw new PhotoError("Détourage impossible. Placez la pièce entière sur un fond uni qui contraste avec ses bords.");
+      if (!segmented) throw new PhotoError("La pièce se distingue mal du fond. Reprenez la photo sur un fond uni qui contraste avec ses bords.");
       const cutout = await encodePhoto(cutoutCanvas(segmented.cutout), "image/png");
       if (operation.current === id) setAttempt({ stage: "ready", raw, cutout });
     } catch (error) {
-      if (operation.current === id) setAttempt({
+      if (operation.current !== id) return;
+      console.error("[PieceSpot] Préparation de la photo", error);
+      setAttempt({
         stage: "bad", raw,
         message: error instanceof PhotoError ? error.message : "Impossible de préparer cette photo.",
       });
@@ -134,6 +143,7 @@ export function Workbench() {
         if (operation.current === id) setAttempt({ stage: "searching", ...prepared, progress });
       });
       if (operation.current !== id) return;
+      setHasSearched(true);
       setAttempt({ stage: "result", ...prepared, candidates: result.candidates, index: 0 });
       const rectangle = board.current?.getBoundingClientRect();
       if (result.candidates.length && rectangle && rectangle.bottom < 96) {
@@ -144,13 +154,8 @@ export function Workbench() {
     } catch (error) {
       if (operation.current !== id) return;
       const reason = error instanceof SearchError ? error.reason : "runtime";
-      const message = {
-        assets: "Les fichiers FlexGlue sont absents ou incomplets sur cet hébergement.",
-        runtime: "FlexGlue n’a pas pu s’exécuter sur cet appareil. Vous pouvez réessayer depuis un navigateur de bureau.",
-        timeout: "La recherche a dépassé le temps disponible sur cet appareil.",
-        cancelled: "Recherche arrêtée.",
-      }[reason];
-      setAttempt({ stage: "ready", ...prepared, message });
+      if (reason !== "cancelled") console.error(`[PieceSpot] Recherche (${reason})`, error);
+      setAttempt({ stage: "ready", ...prepared, feedback: { message: searchMessages[reason], error: reason !== "cancelled" } });
     }
   }
 
@@ -158,7 +163,9 @@ export function Workbench() {
     if (attempt.stage !== "searching") return;
     operation.current++;
     engine.current?.release();
-    setAttempt({ stage: "ready", raw: attempt.raw, cutout: attempt.cutout, message: "Recherche arrêtée." });
+    setAttempt({
+      stage: "ready", raw: attempt.raw, cutout: attempt.cutout, feedback: { message: searchMessages.cancelled, error: false },
+    });
   }
 
   async function confirm() {
@@ -171,6 +178,7 @@ export function Workbench() {
       setPuzzle({ ...puzzle, placements: [...puzzle.placements, confirmed] });
       setAttempt({ stage: "idle" });
     } catch (error) {
+      console.error("[PieceSpot] Enregistrement de la pièce", error);
       setNotice(storageMessage(error));
     } finally {
       setSaving(false);
@@ -188,7 +196,7 @@ export function Workbench() {
 
   return <>
     <header className="masthead">
-      <div className="wordmark"><span className="brand-mark" aria-hidden="true" />Puzzle Cheat</div>
+      <div className="wordmark"><span className="brand-mark" aria-hidden="true" />PieceSpot</div>
       {puzzle && <button className="text-button" disabled={saving || busy} onClick={() => dialog.current?.showModal()}>
         Nouveau puzzle
       </button>}
@@ -237,15 +245,15 @@ export function Workbench() {
           {attempt.stage === "bad" && <p role="alert" className="notice">{attempt.message}</p>}
 
           {attempt.stage === "ready" && <>
-            <p className="model-note">La première recherche charge {modelSize} Mo de modèles FlexGlue. Le calcul se fait sur cet appareil.</p>
-            {attempt.message && <p className="notice" role="status">{attempt.message}</p>}
+            {!hasSearched && !attempt.feedback && <p className="connection-note">Pour la première recherche, prévoyez jusqu’à 85 Mo de données.</p>}
+            {attempt.feedback && <p className="notice" role={attempt.feedback.error ? "alert" : "status"}>{attempt.feedback.message}</p>}
             <button className="primary" disabled={saving} onClick={() => void search()}>Rechercher sur le puzzle</button>
           </>}
 
           {attempt.stage === "searching" && <>
             <div className="progress">
-              <p role="status">{downloadStatus(attempt.progress)}</p>
-              {attempt.progress?.stage === "download" && <progress aria-label="Modèles FlexGlue reçus"
+              <p role="status">{searchStatus(attempt.progress)}</p>
+              {attempt.progress?.stage === "download" && <progress aria-label="Chargement de la recherche"
                 max={attempt.progress.total} value={attempt.progress.bytes} />}
             </div>
             <button className="secondary" onClick={stop}>Arrêter la recherche</button>

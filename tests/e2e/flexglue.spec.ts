@@ -39,7 +39,8 @@ async function searchPhoto(page: Page, photo: Awaited<ReturnType<typeof makePhot
   const search = await page.evaluate(() => performance.now());
   await page.getByRole("button", { name: "Rechercher sur le puzzle" }).click();
   const overlay = page.getByAltText("Emplacement proposé");
-  const outcome = overlay.or(page.getByText(/Aucun emplacement trouvé|FlexGlue n’a pas pu|fichiers FlexGlue|temps disponible/));
+  const notice = page.getByRole("complementary").getByRole("alert");
+  const outcome = overlay.or(page.getByText("Aucun emplacement trouvé", { exact: true })).or(notice);
   await expect(outcome).toBeVisible({ timeout: 245_000 });
   const ended = await page.evaluate(async () => {
     const image = document.querySelector<HTMLImageElement>('img[alt="Emplacement proposé"]');

@@ -1,5 +1,15 @@
 # Validation de la refonte web
 
+## Export PieceSpot pour Vercel
+
+Le 4 décembre 2026, `curl -I` a confirmé que le site répondait sur `piecespot.com` et `piecespot.vercel.app`. Le worker et le binaire WASM répondaient sur le domaine Vercel. Sur le domaine public, le manifeste et les deux ONNX quantifiés renvoyaient une 404. Le serveur local trouvait ces fichiers dans `.flexglue/models/`, un dossier ignoré par Git.
+
+`PIECESPOT_BUNDLE_MODELS=1 npm run build` produit un export autonome contenant les deux ONNX vérifiés et les licences. Le build a aussi été testé avec une source HTTPS authentifiée en boucle locale. Il a accepté les vrais fichiers et rejeté un ONNX corrompu de même taille sans émettre de manifeste. Le schéma de Vercel et les chemins des en-têtes ont été contrôlés. [Déployer sur Vercel](../README.md#déployer-sur-vercel).
+
+`PIECESPOT_EXPORT_ONLY=1 npm run test:e2e` valide les huit parcours sur desktop et mobile émulé. La page affiche PieceSpot et propose de réessayer après une 404 sur le manifeste. Le code HTTP et le chemin sont disponibles dans la console. L’essai vérifie aussi qu’une nouvelle tentative peut réussir avec la même photo.
+
+`PIECESPOT_EXPORT_ONLY=1 FLEXGLUE_PERF_GATE=1 npm run test:flexglue` permet de reproduire les cinq essais qui ont réussi dans Chromium avec les ONNX pris uniquement dans `out/`. Sur le Dell XPS 13, les recherches à froid ont pris entre 24,5 et 25,5 s. La pièce suivante sur le même puzzle a pris 14,8 s.
+
 ## FlexGlue
 
 Code upstream épinglé à `99920296d082c9405ebfd612d674efe288e74881` et poids v0.1. Le code, le matcher et les têtes du descripteur sont sous MIT. Le backbone DINOv3 ConvNeXt-B a sa propre licence. Avant toute redistribution ou mise à disposition publique, il faut vérifier les conditions applicables et joindre la licence DINOv3 aux poids concernés. [README upstream](https://github.com/cvg/FlexGlue/blob/99920296d082c9405ebfd612d674efe288e74881/README.md#license), [licence DINOv3](https://github.com/cvg/FlexGlue/releases/download/v0.1/DINOv3_LICENSE.md).

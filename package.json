@@ -1,12 +1,12 @@
 {
-  "name": "puzzle-cheat",
+  "name": "piecespot",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "engines": { "node": ">=22" },
   "scripts": {
     "dev": "node scripts/build-worker.mjs && NEXT_TELEMETRY_DISABLED=1 next dev",
-    "build": "node scripts/build-worker.mjs && NEXT_TELEMETRY_DISABLED=1 next build",
+    "build": "node scripts/build-worker.mjs && NEXT_TELEMETRY_DISABLED=1 next build && node scripts/export-browser-models.mjs",
     "preview": "node scripts/serve.mjs",
     "models": "node scripts/install-models.mjs",
     "models:browser": "node scripts/install-browser-models.mjs",

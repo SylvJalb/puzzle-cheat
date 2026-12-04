@@ -15,7 +15,7 @@ async function workerFixture(page: Page, candidates = fixture, delay = 80) {
     },
     body: `
       self.onmessage = ({ data: { id } }) => {
-        self.postMessage({ id, event: "progress", progress: { stage: "download", bytes: 1900000, total: 548415544 } });
+        self.postMessage({ id, event: "progress", progress: { stage: "download", bytes: 1900000, total: 69275267 } });
         setTimeout(() => self.postMessage({ id, event: "result", result: { candidates: ${JSON.stringify(candidates)} } }), ${delay});
       };
     `,
@@ -30,6 +30,9 @@ test("détourage réel, navigation des poses simulées, confirmation et restaura
   page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
   await workerFixture(page);
   await page.goto("/");
+  await expect(page).toHaveTitle("PieceSpot");
+  await expect(page.getByText("PieceSpot", { exact: true })).toBeVisible();
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /^https:\/\/piecespot\.com\/?$/);
   await expect(page.getByRole("button", { name: "Importer l’image" })).toBeEnabled();
   await page.screenshot({ path: info.outputPath("atelier-vide.png"), fullPage: true });
 
@@ -41,6 +44,7 @@ test("détourage réel, navigation des poses simulées, confirmation et restaura
   await expect(page.getByAltText("Photo de la pièce")).toHaveAttribute("src", /^blob:/);
   const cutout = page.getByAltText("Pièce détourée");
   await expect(cutout).toHaveAttribute("src", /^blob:/);
+  await expect(page.locator("body")).not.toContainText(/FlexGlue|ONNX|WASM|Puzzle Cheat/i);
   const alpha = await cutout.evaluate(async (element: HTMLImageElement) => {
     await element.decode();
     const canvas = new OffscreenCanvas(element.naturalWidth, element.naturalHeight);
@@ -119,11 +123,11 @@ test("permet une autre photo après un résultat vide, un détourage raté ou un
   await page.locator("#reference-input").setInputFiles(referencePath);
   await expect(page.getByAltText("Image de référence du puzzle")).toBeVisible();
   await page.locator("#piece-input").setInputFiles(await makePhoto(page, { empty: true }));
-  await expect(page.getByText("Détourage impossible", { exact: false })).toBeVisible();
+  await expect(page.getByText("La pièce se distingue mal du fond.", { exact: false })).toBeVisible();
   await page.locator("#piece-input").setInputFiles(await makePhoto(page));
   const search = page.getByRole("button", { name: "Rechercher sur le puzzle" });
   await search.click();
-  await expect(page.getByRole("progressbar")).toHaveAttribute("value", "1900000");
+  await expect(page.getByRole("progressbar", { name: "Chargement de la recherche" })).toHaveAttribute("value", "1900000");
   await page.getByRole("button", { name: "Arrêter la recherche" }).click();
   await expect(page.getByText("Recherche arrêtée.")).toBeVisible();
   await search.click();
@@ -131,4 +135,27 @@ test("permet une autre photo après un résultat vide, un détourage raté ou un
   await expect(page.getByRole("button", { name: "Nouvelle photo" })).toBeEnabled();
   await page.locator("#piece-input").setInputFiles(await makePhoto(page, { angle: 0.34 }));
   await expect(search).toBeEnabled();
+});
+
+test("les détails d’une recherche indisponible restent dans la console", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
+  await page.context().route("**/models/flexglue-mobile.json", (route) => route.fulfill({ status: 404 }));
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Importer l’image" })).toBeEnabled();
+  await page.locator("#reference-input").setInputFiles(referencePath);
+  await expect(page.getByAltText("Image de référence du puzzle")).toBeVisible();
+  await page.locator("#piece-input").setInputFiles(await makePhoto(page));
+  const search = page.getByRole("button", { name: "Rechercher sur le puzzle" });
+  await search.click();
+  const notice = page.getByRole("complementary").getByRole("alert");
+  await expect(notice).toHaveText("La recherche est momentanément indisponible. Réessayez un peu plus tard.");
+  await expect.poll(() => errors.join("\n")).toMatch(/\[PieceSpot\] Recherche.*flexglue-mobile\.json.*HTTP 404/is);
+  await expect(page.locator("body")).not.toContainText(/FlexGlue|ONNX|WASM|HTTP 404|manifeste/i);
+  await expect(page.getByAltText("Pièce détourée")).toBeVisible();
+
+  await workerFixture(page, fixture.slice(0, 1));
+  await search.click();
+  await expect(page.getByAltText("Emplacement proposé")).toBeVisible();
+  await expect(notice).toHaveCount(0);
 });

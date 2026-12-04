@@ -7,12 +7,14 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const out = resolve(root, "out");
 const qa = process.argv.includes("--qa");
+const exportOnly = process.env.PIECESPOT_EXPORT_ONLY === "1";
 const port = Number(process.env.PORT ?? 4173);
 const types = {
   ".css": "text/css",
   ".html": "text/html; charset=utf-8",
   ".jpg": "image/jpeg",
   ".json": "application/json",
+  ".md": "text/plain; charset=utf-8",
   ".js": "text/javascript",
   ".mjs": "text/javascript",
   ".onnx": "application/octet-stream",
@@ -20,8 +22,15 @@ const types = {
   ".wasm": "application/wasm",
 };
 
-function route(path) {
-  if (path.startsWith("/models/")) return resolve(root, ".flexglue/models", path.slice(8));
+async function route(path) {
+  if (path.startsWith("/models/")) {
+    const name = path.slice("/models/".length);
+    if (/^(DINOv3_LICENSE\.md|FlexGlue_LICENSE\.txt)$/.test(name)) return resolve(out, "models", name);
+    if (!/^(flexglue_[a-z0-9_]+\.onnx|flexglue-mobile\.json)$/.test(name)) throw new Error("Route invalide");
+    const installed = resolve(root, ".flexglue/models", name);
+    if (!exportOnly && (await stat(installed).catch(() => undefined))?.isFile()) return installed;
+    return resolve(out, "models", name);
+  }
   if (qa) {
     if (/^\/inference\/ort-wasm-simd-threaded\.asyncify\.(mjs|wasm)$/.test(path)) return fileURLToPath(import.meta.resolve(`onnxruntime-web/${path.slice(11)}`));
     if (path === "/probe.mjs") return resolve(root, ".qa/flexglue-probe.mjs");
@@ -44,16 +53,13 @@ createServer(async (request, response) => {
   try {
     const path = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
     if (path.split("/").some((part) => part.startsWith(".")) || path.includes("\\")) throw new Error("Route invalide");
-    if (path.startsWith("/models/") && !/^\/models\/(flexglue_[a-z0-9_]+\.onnx|flexglue-mobile\.json)$/.test(path)) {
-      throw new Error("Route invalide");
-    }
     const pinnedModel = /^\/models\/flexglue_(descriptor|matcher)_[a-f0-9]{16}\.onnx$/.test(path);
     if (pinnedModel) {
       response.setHeader("Cache-Control", "public, max-age=31536000, immutable");
     } else if (path === "/models/flexglue-mobile.json") {
       response.setHeader("Cache-Control", "no-cache");
     }
-    const file = route(path);
+    const file = await route(path);
     if (!file.startsWith(resolve(root) + sep)) throw new Error("Route invalide");
     let representation = file;
     if (pinnedModel || path === "/inference/ort-wasm-simd-threaded.wasm") {
@@ -86,4 +92,4 @@ createServer(async (request, response) => {
     response.setHeader("Cache-Control", "no-store");
     response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" }).end("Fichier indisponible");
   }
-}).listen(port, "127.0.0.1", () => console.log(`Puzzle Cheat · http://127.0.0.1:${port}`));
+}).listen(port, "127.0.0.1", () => console.log(`PieceSpot · http://127.0.0.1:${port}`));
