@@ -81,7 +81,7 @@ h2 { font-size: clamp(1.7rem, 2.45vw, 2.25rem); }
 .sample-reveal { animation: reveal .32s ease-out both; }
 @keyframes reveal { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
 figcaption { font-size: .78rem; color: var(--muted); margin-top: .32rem; }
-.model-note, .progress p, .pose-controls p { font-size: .87rem; }
+.connection-note, .progress p, .pose-controls p { font-size: .87rem; }
 .progress { display: grid; gap: .45rem; }
 progress { width: 100%; height: .55rem; accent-color: var(--green); }
 .pose-controls { display: grid; gap: .65rem; }

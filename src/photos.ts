@@ -6,21 +6,26 @@ const maxBytes = 25 * 1024 * 1024;
 const maxPixels = 48_000_000;
 
 export async function readPhoto(file: File, kind: "reference" | "piece") {
-  if (file.size > maxBytes) throw new PhotoError("Choisissez une image de moins de 25 Mo.");
+  if (file.size > maxBytes) {
+    throw new PhotoError("Cette image est trop lourde. Essayez une version plus légère.", { cause: "Fichier de plus de 25 Mio." });
+  }
   // A MIME allowlist also excludes SVG and documents with their own rendering rules.
   if (file.type && !/^image\/(jpeg|png|webp|avif|heic|heif)$/.test(file.type)) {
-    throw new PhotoError("Choisissez une photo JPEG, PNG ou WebP.");
+    throw new PhotoError("Ce fichier ne ressemble pas à une photo. Choisissez une image.", { cause: "Type de fichier non accepté." });
   }
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(file);
-  } catch {
-    throw new PhotoError("Impossible de lire cette image. Essayez un fichier JPEG, PNG ou WebP.");
+  } catch (error) {
+    throw new PhotoError("Impossible de lire cette image. Essayez une autre photo.", { cause: error });
   }
   const canvas = document.createElement("canvas");
   try {
-    if (Math.min(bitmap.width, bitmap.height) < 64 || bitmap.width * bitmap.height > maxPixels) {
-      throw new PhotoError("Choisissez une image d’au moins 64 pixels de côté et de moins de 48 mégapixels.");
+    if (Math.min(bitmap.width, bitmap.height) < 64) {
+      throw new PhotoError("Cette image est trop petite. Choisissez une image plus grande.", { cause: "Côté inférieur à 64 px." });
+    }
+    if (bitmap.width * bitmap.height > maxPixels) {
+      throw new PhotoError("Cette image est trop grande. Essayez une version plus petite.", { cause: "Image de plus de 48 mégapixels." });
     }
     const factor = Math.min(1, (kind === "reference" ? 1800 : 960) / Math.max(bitmap.width, bitmap.height));
     canvas.width = Math.round(bitmap.width * factor);

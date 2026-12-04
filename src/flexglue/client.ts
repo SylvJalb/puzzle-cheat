@@ -35,8 +35,11 @@ export class SearchClient {
         this.release();
         reject(error);
       };
-      function failure() {
-        fail(new SearchError("runtime"));
+      function failure(event: Event) {
+        const detail = event instanceof ErrorEvent && event.message
+          ? event.message
+          : `Worker FlexGlue en échec (${event.type}).`;
+        fail(new SearchError("runtime", detail));
       }
       const receive = ({ data }: MessageEvent<WorkerReply>) => {
         if (data.id !== id) return;
@@ -54,8 +57,8 @@ export class SearchClient {
       worker.addEventListener("messageerror", failure);
       try {
         worker.postMessage({ id, reference, cutout } satisfies SearchRequest);
-      } catch {
-        failure();
+      } catch (error) {
+        fail(new SearchError("runtime", error instanceof Error ? error.message : String(error)));
       }
     });
   }

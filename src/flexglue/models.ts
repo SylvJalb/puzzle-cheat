@@ -5,9 +5,23 @@ export type ModelBundle = { descriptor: Model; matcher: Model; side: number };
 export const officialModels: ModelBundle = { descriptor: pin.descriptor, matcher: pin.matcher, side: 512 };
 export class MissingModel extends Error {}
 
+async function fetchModel(url: URL) {
+  let response: Response;
+  try {
+    response = await fetch(url, { redirect: "error", credentials: "same-origin" });
+  } catch (error) {
+    throw new MissingModel(`${url.pathname} (échec du téléchargement : ${error instanceof Error ? error.message : String(error)})`, { cause: error });
+  }
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {});
+    throw new MissingModel(`${url.pathname} (HTTP ${response.status})`);
+  }
+  return response;
+}
+
 export async function browserModels(directory: URL): Promise<ModelBundle> {
-  const response = await fetch(new URL("flexglue-mobile.json", directory), { redirect: "error", credentials: "same-origin" });
-  if (!response.ok) throw new MissingModel(`Manifeste FlexGlue (HTTP ${response.status})`);
+  const url = new URL("flexglue-mobile.json", directory);
+  const response = await fetchModel(url);
   const manifest: (Partial<ModelBundle> & { profile?: string; layers?: number; commit?: string; checkpointSha256?: string }) | null =
     await response.json().catch(() => null);
   const expected = pin.browser;
@@ -16,16 +30,17 @@ export async function browserModels(directory: URL): Promise<ModelBundle> {
   if (manifest?.commit !== pin.commit || manifest.checkpointSha256 !== pin.checkpoint.sha256
     || manifest.profile !== expected.profile || manifest.side !== expected.side || manifest.layers !== expected.layers
     || !same(manifest.descriptor, expected.descriptor) || !same(manifest.matcher, expected.matcher)) {
-    throw new MissingModel("Manifeste FlexGlue invalide.");
+    throw new MissingModel(`${url.pathname} (manifeste invalide)`);
   }
   return { side: expected.side, descriptor: expected.descriptor, matcher: expected.matcher };
 }
 
 export async function readModelBytes(model: Model, directory: URL, onBytes: (received: number) => void) {
-  const response = await fetch(new URL(model.name, directory), { redirect: "error", credentials: "same-origin" });
-  if (!response.ok || !response.body) throw new MissingModel(`${model.name} (HTTP ${response.status})`);
+  const response = await fetchModel(new URL(model.name, directory));
+  if (!response.body) throw new MissingModel(`${model.name} (réponse vide)`);
   const length = response.headers.get("content-length");
   if (length && Number(length) !== model.bytes && !response.headers.get("content-encoding")) {
+    await response.body.cancel().catch(() => {});
     throw new MissingModel(`${model.name} (taille inattendue)`);
   }
   const reader = response.body.getReader();
