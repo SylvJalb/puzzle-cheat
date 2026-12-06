@@ -3,13 +3,14 @@ import type { Candidate, Photo, Reference } from "../types";
 export type Progress =
   | { stage: "download"; bytes: number; total: number }
   | { stage: "prepare" }
-  | { stage: "match"; current: number; total: number };
+  | { stage: "match"; current: number; total: number }
+  | { stage: "detail" };
 
 export type SearchRequest = { id: number; reference: Reference; cutout: Photo };
 export type SearchResult = {
   candidates: Candidate[];
   elapsedMs: number;
-  timings: { preparationMs: number; descriptorMs: number; matcherMs: number };
+  timings: { preparationMs: number; descriptorMs: number; matcherMs: number; focusMs: number };
   cachedViews: number;
   searchedViews: number;
 };

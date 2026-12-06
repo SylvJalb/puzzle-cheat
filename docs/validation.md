@@ -1,5 +1,22 @@
 # Validation de la refonte web
 
+## Recherche ciblée des petits détails
+
+Quand la comparaison des vues générales ne produit aucune pose, le worker cherche des zones à agrandir sur une copie de la référence de 320 px de côté long au maximum. Il compare les couleurs et la luminosité du détourage à huit échelles et 24 orientations, puis passe jusqu’à trois vues recentrées et redressées aux modèles FlexGlue déjà chargés. Une pose exige plusieurs correspondances FlexGlue réparties sur le motif.
+
+Sur la paire privée du skate, le build précédent (`deef9f9`) s’est abstenu après 25,3 s. Avec la recherche ciblée, Chromium 156 sur le Dell XPS 13 (`i7-8550U`, quatre threads WASM) propose une pose sur la roue avant en 38,9 s, du clic à la fin de l’animation. Six correspondances soutiennent la pose. La présélection des zones a pris 0,75 s. L’émulation Pixel 7 sur le même ordinateur a donné la même pose en 38,6 s. Dans les deux essais, le test confirme la pose, recharge la page et retrouve la pièce. Le navigateur a uniquement effectué des lectures en boucle locale.
+
+Pour reproduire ce parcours avec les deux images privées, exécuter les commandes suivantes puis importer la référence et la photo de la pièce dans l’atelier local. Vérifier la roue avant, confirmer la pose et recharger la page. Les images et les captures restent en dehors de Git.
+
+```bash
+PIECESPOT_BUNDLE_MODELS=1 npm run build
+PIECESPOT_EXPORT_ONLY=1 npm run preview
+```
+
+`PIECESPOT_EXPORT_ONLY=1 FLEXGLUE_PERF_GATE=1 npm run test:flexglue -- -g 'petit détail'` reproduit la régression publique. Le test part d’un détail de 53 × 40 px, tourne et assombrit la photo de la pièce, vérifie le passage par la recherche ciblée puis contrôle le centre, l’angle et l’échelle. Le centre proposé était à 1,7 px du centre attendu. L’essai distinct avec une pièce venue d’une autre référence conserve l’abstention.
+
+Les mesures portent sur ce portable avec les fichiers servis localement. Les pièces très petites, uniformes ou dont les détails diffèrent beaucoup de la référence peuvent encore conduire à une abstention.
+
 ## Export PieceSpot pour Vercel
 
 Le 4 décembre 2026, `curl -I` a confirmé que le site répondait sur `piecespot.com` et `piecespot.vercel.app`. Le worker et le binaire WASM répondaient sur le domaine Vercel. Sur le domaine public, le manifeste et les deux ONNX quantifiés renvoyaient une 404. Le serveur local trouvait ces fichiers dans `.flexglue/models/`, un dossier ignoré par Git.

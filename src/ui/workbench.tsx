@@ -37,6 +37,7 @@ function storageMessage(error: unknown) {
 function searchStatus(progress: Progress | undefined) {
   if (progress?.stage === "download") return "Chargement de la recherche…";
   if (progress?.stage === "match") return "Recherche de l’emplacement…";
+  if (progress?.stage === "detail") return "Recherche dans les détails du puzzle…";
   return "Préparation de la recherche…";
 }
 

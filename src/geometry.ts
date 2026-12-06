@@ -48,7 +48,7 @@ function fromPair(first: Correspondence, second: Correspondence, minBaseline2: n
   };
 }
 
-function refine(matches: Correspondence[], piece: Size): Transform | null {
+function refine(matches: Correspondence[], piece: Size, minimumSpread = 0.007): Transform | null {
   let x = 0, y = 0, u = 0, v = 0;
   for (const { source, target } of matches) {
     x += source.x;
@@ -78,7 +78,7 @@ function refine(matches: Correspondence[], piece: Size): Transform | null {
   const nx = xx / (piece.width ** 2 * matches.length);
   const ny = yy / (piece.height ** 2 * matches.length);
   const nxy = xy / (piece.width * piece.height * matches.length);
-  if (nx < 0.007 || ny < 0.007 || nx * ny - nxy ** 2 < 0.04 * (nx + ny) ** 2) return null;
+  if (nx < minimumSpread || ny < minimumSpread || nx * ny - nxy ** 2 < 0.04 * (nx + ny) ** 2) return null;
   a /= norm;
   b /= norm;
   return { a, b, tx: u - a * x + b * y, ty: v - b * x - a * y };
@@ -163,10 +163,50 @@ export function rankCandidates(candidates: Candidate[], piece: Size): Candidate[
   return selected;
 }
 
-export function fitCandidates(matches: Correspondence[], piece: Size, reference: Size): Candidate[] {
-  let remaining = matches.filter(({ score, source, target }) =>
+function sortedMatches(matches: Correspondence[]) {
+  return matches.filter(({ score, source, target }) =>
     score > 0 && [score, source.x, source.y, target.x, target.y].every(Number.isFinite),
   ).sort((a, b) => b.score - a.score);
+}
+
+/** With scale and rotation already seeded, FlexGlue points need only support a local translation. */
+export function confirmPose(pose: Pose, matches: Correspondence[], piece: Size, reference: Size): Candidate | null {
+  const a = pose.scale * Math.cos(pose.angle), b = pose.scale * Math.sin(pose.angle);
+  const base = { a, b, tx: pose.x - a * piece.width / 2 + b * piece.height / 2, ty: pose.y - b * piece.width / 2 - a * piece.height / 2 };
+  if (!withinReference(base, piece, reference)) return null;
+  const ordered = sortedMatches(matches);
+  const minimum = Math.max(5, Math.ceil(ordered.length * 0.25));
+  const drift = Math.max(2, 0.14 * pose.scale * Math.max(piece.width, piece.height));
+  let best: Candidate | null = null;
+
+  for (const { source, target } of ordered) {
+    const prediction = project(base, source);
+    const dx = target.x - prediction.x, dy = target.y - prediction.y;
+    if (Math.hypot(dx, dy) > drift) continue;
+    const estimate = { ...base, tx: base.tx + dx, ty: base.ty + dy };
+    const { inliers } = support(estimate, ordered, piece);
+    if (inliers.length < minimum) continue;
+    let x = 0, y = 0, weight = 0;
+    for (const match of inliers) {
+      const expected = project(base, match.source);
+      x += (match.target.x - expected.x) * match.score;
+      y += (match.target.y - expected.y) * match.score;
+      weight += match.score;
+    }
+    if (Math.hypot(x, y) > drift * weight) continue;
+    const transform = { ...base, tx: base.tx + x / weight, ty: base.ty + y / weight };
+    if (!withinReference(transform, piece, reference)) continue;
+    const final = support(transform, ordered, piece);
+    if (final.inliers.length < minimum || final.quality < 0.55 || !refine(final.inliers, piece, 0.0025)) continue;
+    if (!best || final.quality > best.quality) {
+      best = { pose: poseOf(transform, piece), inliers: final.inliers.length, rmse: final.rmse, quality: final.quality };
+    }
+  }
+  return best;
+}
+
+export function fitCandidates(matches: Correspondence[], piece: Size, reference: Size): Candidate[] {
+  let remaining = sortedMatches(matches);
   const candidates: Candidate[] = [];
   while (remaining.length >= minInliers && candidates.length < 3) {
     const fit = bestFit(remaining, piece, reference);

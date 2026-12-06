@@ -1,7 +1,9 @@
-import { fitCandidates, rankCandidates } from "../geometry";
-import type { Candidate, Photo, Raster, Rect } from "../types";
+import { confirmPose, fitCandidates, rankCandidates } from "../geometry";
+import type { Candidate, Photo, Point, Raster, Rect } from "../types";
+import { focusHints } from "./focus";
+import { focusedPiece, focusedReference, type PieceFrame } from "./focus-view";
 import { browserModels, MissingModel } from "./models";
-import type { Progress, SearchRequest, WorkerReply } from "./protocol";
+import type { Progress, SearchRequest, SearchResult, WorkerReply } from "./protocol";
 import { FlexGlueRuntime, type Features } from "./runtime";
 import { cropRaster, pieceView, referenceRegions, texturePoints } from "./views";
 
@@ -39,6 +41,50 @@ async function describeReference(engine: FlexGlueRuntime, raster: Raster, region
   return description;
 }
 
+async function searchDetails(
+  engine: FlexGlueRuntime, raster: Raster, cutout: Raster, piece: PieceFrame, points: Point[],
+  timings: SearchResult["timings"],
+) {
+  const start = performance.now();
+  const hints = focusHints(raster, cutout);
+  timings.focusMs = Math.round(performance.now() - start);
+  const candidates: Candidate[] = [];
+  if (!hints.length) return { candidates, searched: 0 };
+
+  const queryStart = performance.now();
+  const detail = focusedPiece(piece, points);
+  const query = await engine.describe(detail.image, detail.points);
+  timings.descriptorMs += Math.round(performance.now() - queryStart);
+  try {
+    for (const { pose, correlation } of hints) {
+      const viewStart = performance.now();
+      const { image, project } = focusedReference(raster, piece, cutout, pose);
+      const target = await engine.describe(image, texturePoints(image, 32, false));
+      const matchStart = performance.now();
+      timings.descriptorMs += Math.round(matchStart - viewStart);
+      try {
+        const { pairs } = await engine.match(query, target, 8, 0.12);
+        timings.matcherMs += Math.round(performance.now() - matchStart);
+        const matches = pairs.map(({ source, target, score }) => ({
+          source: {
+            x: source.x * piece.image.width / query.size.width - piece.x,
+            y: source.y * piece.image.height / query.size.height - piece.y,
+          },
+          target: project(target),
+          score,
+        }));
+        const candidate = confirmPose(pose, matches, cutout, raster);
+        if (candidate) candidates.push({ ...candidate, quality: candidate.quality * correlation });
+      } finally {
+        target.tensor.dispose();
+      }
+    }
+  } finally {
+    query.tensor.dispose();
+  }
+  return { candidates, searched: hints.length };
+}
+
 async function search({ id, reference: photo, cutout }: SearchRequest) {
   const start = performance.now();
   if (typeof OffscreenCanvas !== "function" || typeof createImageBitmap !== "function" || typeof WebAssembly !== "object") {
@@ -48,7 +94,7 @@ async function search({ id, reference: photo, cutout }: SearchRequest) {
     scope.postMessage({ id, event: "progress", progress });
   }
   let lastProgress = 0;
-  const timings = { preparationMs: 0, descriptorMs: 0, matcherMs: 0 };
+  const timings = { preparationMs: 0, descriptorMs: 0, matcherMs: 0, focusMs: 0 };
   if (!runtime) {
     const modelDirectory = new URL("../models/", import.meta.url);
     const models = await browserModels(modelDirectory);
@@ -77,7 +123,8 @@ async function search({ id, reference: photo, cutout }: SearchRequest) {
   }
 
   const cachedViews = views.size;
-  const piece = pieceView(await decode(cutout));
+  const cutoutRaster = await decode(cutout);
+  const piece = pieceView(cutoutRaster);
   const points = texturePoints(piece.image, 16, true);
   const regions = referenceRegions(photo);
   const candidates: Candidate[] = [];
@@ -107,6 +154,12 @@ async function search({ id, reference: photo, cutout }: SearchRequest) {
       }
     } finally {
       query.tensor.dispose();
+    }
+    if (candidates.length === 0) {
+      report({ stage: "detail" });
+      const detailed = await searchDetails(runtime, reference, cutoutRaster, piece, points, timings);
+      candidates.push(...detailed.candidates);
+      searchedViews += detailed.searched;
     }
   }
   scope.postMessage({

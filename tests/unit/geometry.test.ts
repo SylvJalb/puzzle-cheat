@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fitCandidates, rankCandidates, type Correspondence } from "../../src/geometry";
+import { confirmPose, fitCandidates, rankCandidates, type Correspondence } from "../../src/geometry";
 import type { Point, Pose } from "../../src/types";
 
 const piece = { width: 100, height: 80 };
@@ -59,4 +59,26 @@ test("s’abstient avec des points alignés, dupliqués ou une pose hors de l’
   assert.deepEqual(fitCandidates(Array(10).fill(good[0]), piece, reference), []);
   assert.deepEqual(fitCandidates(matches({ ...pose, x: -40 }), piece, reference), []);
   assert.deepEqual(fitCandidates(good.slice(0, 5), piece, reference), []);
+});
+
+test("une pose ciblée peut être recentrée par des points cohérents, y compris avec des points aberrants", () => {
+  const expected = { x: 700, y: 350, angle: -0.15, scale: 0.6 };
+  const hint = { ...expected, x: 706, y: 348 };
+  const correct = matches(expected).slice(0, 5);
+  const outliers = matches({ ...expected, x: 660, y: 410 });
+  const result = confirmPose(hint, [...outliers, ...correct], piece, reference);
+  assert.ok(result);
+  assert.equal(result.inliers, correct.length);
+  assert.ok(Math.hypot(result.pose.x - expected.x, result.pose.y - expected.y) < 0.01);
+  assert.equal(result.pose.scale, hint.scale);
+  assert.equal(result.pose.angle, hint.angle);
+});
+
+test("une pose ciblée exige des correspondances distinctes, réparties et proches", () => {
+  const pose = { x: 200, y: 100, angle: -0.2, scale: 0.5 };
+  const aligned = points.map(({ x }) => ({ x, y: 50 }));
+  assert.equal(confirmPose(pose, matches(pose, 0.9, aligned), piece, reference), null);
+  assert.equal(confirmPose(pose, Array(10).fill(matches(pose)[0]), piece, reference), null);
+  assert.equal(confirmPose(pose, matches({ ...pose, x: 240 }), piece, reference), null);
+  assert.equal(confirmPose(pose, matches(pose).slice(0, 4), piece, reference), null);
 });
