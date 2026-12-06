@@ -1,7 +1,8 @@
-import type { Candidate, Point, Pose, Size } from "./types";
+import type { Candidate, Point, Pose, Raster, Size } from "./types";
 
 export type Correspondence = { source: Point; target: Point; score: number };
 type Transform = { a: number; b: number; tx: number; ty: number };
+type Extent = { left: number; right: number; top: number; bottom: number };
 type Fit = { candidate: Candidate; inliers: Correspondence[] };
 const minInliers = 6;
 
@@ -17,12 +18,16 @@ function poseOf(t: Transform, piece: Size): Pose {
   };
 }
 
-function withinReference(t: Transform, piece: Size, reference: Size) {
+function withinReference(t: Transform, piece: Size, reference: Size, mask?: Extent) {
   const pose = poseOf(t, piece);
   const side = pose.scale * Math.max(piece.width, piece.height);
   if (side < 12 || side > 0.58 * Math.max(reference.width, reference.height)) return false;
   if (pose.x < 0 || pose.y < 0 || pose.x > reference.width || pose.y > reference.height) return false;
   const margin = 0.12 * side;
+  if (mask) {
+    return t.tx + mask.left >= -margin && t.ty + mask.top >= -margin
+      && t.tx + mask.right <= reference.width + margin && t.ty + mask.bottom <= reference.height + margin;
+  }
   for (const x of [0, piece.width]) {
     for (const y of [0, piece.height]) {
       const p = project(t, { x, y });
@@ -30,6 +35,29 @@ function withinReference(t: Transform, piece: Size, reference: Size) {
     }
   }
   return true;
+}
+
+function maskExtent({ width, height, data }: Raster, { a, b }: Transform): Extent | null {
+  const linear = { a, b, tx: 0, ty: 0 };
+  const extent = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity };
+  for (let row = 0; row < height; row++) {
+    const alpha = row * width * 4 + 3;
+    let first = 0;
+    while (first < width && data[alpha + first * 4] < 128) first++;
+    if (first === width) continue;
+    let last = width - 1;
+    while (last > first && data[alpha + last * 4] < 128) last--;
+    // Both projected coordinates are linear along a row, so its extrema
+    // are at the first and last visible pixels.
+    for (const col of [first, last]) {
+      const { x, y } = project(linear, { x: col + 0.5, y: row + 0.5 });
+      extent.left = Math.min(extent.left, x);
+      extent.right = Math.max(extent.right, x);
+      extent.top = Math.min(extent.top, y);
+      extent.bottom = Math.max(extent.bottom, y);
+    }
+  }
+  return Number.isFinite(extent.left) ? extent : null;
 }
 
 function fromPair(first: Correspondence, second: Correspondence, minBaseline2: number): Transform | null {
@@ -170,11 +198,13 @@ function sortedMatches(matches: Correspondence[]) {
 }
 
 /** With scale and rotation already seeded, FlexGlue points need only support a local translation. */
-export function confirmPose(pose: Pose, matches: Correspondence[], piece: Size, reference: Size): Candidate | null {
+export function confirmPose(pose: Pose, matches: Correspondence[], piece: Raster, reference: Size): Candidate | null {
+  const ordered = sortedMatches(matches);
+  if (ordered.length < 5) return null;
   const a = pose.scale * Math.cos(pose.angle), b = pose.scale * Math.sin(pose.angle);
   const base = { a, b, tx: pose.x - a * piece.width / 2 + b * piece.height / 2, ty: pose.y - b * piece.width / 2 - a * piece.height / 2 };
-  if (!withinReference(base, piece, reference)) return null;
-  const ordered = sortedMatches(matches);
+  const extent = maskExtent(piece, base);
+  if (!extent || !withinReference(base, piece, reference, extent)) return null;
   const minimum = Math.max(5, Math.ceil(ordered.length * 0.25));
   const drift = Math.max(2, 0.14 * pose.scale * Math.max(piece.width, piece.height));
   let best: Candidate | null = null;
@@ -195,7 +225,7 @@ export function confirmPose(pose: Pose, matches: Correspondence[], piece: Size, 
     }
     if (Math.hypot(x, y) > drift * weight) continue;
     const transform = { ...base, tx: base.tx + x / weight, ty: base.ty + y / weight };
-    if (!withinReference(transform, piece, reference)) continue;
+    if (!withinReference(transform, piece, reference, extent)) continue;
     const final = support(transform, ordered, piece);
     if (final.inliers.length < minimum || final.quality < 0.55 || !refine(final.inliers, piece, 0.0025)) continue;
     if (!best || final.quality > best.quality) {

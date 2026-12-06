@@ -169,7 +169,7 @@ test("la recherche ciblée retrouve un petit détail tourné avec les vrais mod�
   const report = await page.evaluate(() => (window as ObservedPage).flexglueResults?.[0]);
   await expect(overlay).toBeVisible();
   expect(report?.searchedViews).toBeGreaterThan(5);
-  expect(report?.searchedViews).toBeLessThanOrEqual(8);
+  expect(report?.searchedViews).toBeLessThanOrEqual(9);
   expect(report?.timings.focusMs).toBeGreaterThan(0);
   console.log("Pose petit détail", JSON.stringify(await checkPose(overlay, 750, 1000, expected)));
 });

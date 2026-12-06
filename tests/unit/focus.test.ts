@@ -38,7 +38,7 @@ test("la recherche ciblée retrouve un petit motif tourné à travers le masque 
     return [plain, plain + 4, plain, 255];
   });
   const hints = focusHints(reference, piece);
-  assert.ok(hints.length >= 1 && hints.length <= 3);
+  assert.ok(hints.length >= 1 && hints.length <= 4);
   const { pose } = hints[0];
   assert.ok(Math.hypot(pose.x - expected.x, pose.y - expected.y) < 4, JSON.stringify(hints));
   assert.ok(Math.abs(pose.angle - expected.angle) < 0.22, JSON.stringify(hints));

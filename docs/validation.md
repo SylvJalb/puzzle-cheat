@@ -2,9 +2,11 @@
 
 ## Recherche ciblée des petits détails
 
-Quand la comparaison des vues générales ne produit aucune pose, le worker cherche des zones à agrandir sur une copie de la référence de 320 px de côté long au maximum. Il compare les couleurs et la luminosité du détourage à huit échelles et 24 orientations, puis passe jusqu’à trois vues recentrées et redressées aux modèles FlexGlue déjà chargés. Une pose exige plusieurs correspondances FlexGlue réparties sur le motif.
+Le balayage des vues générales conserve les poses soutenues par assez de correspondances. À défaut, le worker cherche des zones à agrandir sur une copie de la référence de 320 px de côté long au maximum. Il compare les couleurs et la luminosité du motif détouré à huit échelles et 24 orientations. Pour chaque échelle, il moyenne la référence sur des zones comparables à celles de la pièce et affine ensuite les emplacements sur l’image plus nette. Une partie du budget d’affinage est réservée à chaque échelle.
 
-Sur la paire privée du skate, le build précédent (`deef9f9`) s’est abstenu après 25,3 s. Avec la recherche ciblée, Chromium 156 sur le Dell XPS 13 (`i7-8550U`, quatre threads WASM) propose une pose sur la roue avant en 38,9 s, du clic à la fin de l’animation. Six correspondances soutiennent la pose. La présélection des zones a pris 0,75 s. L’émulation Pixel 7 sur le même ordinateur a donné la même pose en 38,6 s. Dans les deux essais, le test confirme la pose, recharge la page et retrouve la pièce. Le navigateur a uniquement effectué des lectures en boucle locale.
+Le worker passe au plus trois vues rapprochées issues de ce balayage et, si elle diffère, la meilleure vue trouvée par un balayage sans lissage. Les modèles FlexGlue déjà chargés vérifient chaque proposition à partir de correspondances réparties sur le motif. Près d’un bord, la vérification mesure l’encombrement de la silhouette visible. Il y a au plus neuf comparaisons par tentative, balayage général compris. L’export réutilise le profil de 69 275 267 octets.
+
+Sur la paire privée du skate, le build en production au début de la correction (`deef9f9`) s’est abstenu après 25,3 s. Avec la présélection généralisée, Chromium 156 sur le Dell XPS 13 (`i7-8550U`, quatre threads WASM) place toujours la pièce sur la roue avant. Sept correspondances soutiennent la pose. Le parcours en affichage desktop a pris 46,9 s du clic à la fin de l’animation, dont 1,5 s de présélection. En desktop et en émulation Pixel 7 sur ce même ordinateur, le test confirme la pose, recharge la page et retrouve la pièce. Le navigateur a uniquement effectué des lectures en boucle locale.
 
 Pour reproduire ce parcours avec les deux images privées, exécuter les commandes suivantes puis importer la référence et la photo de la pièce dans l’atelier local. Vérifier la roue avant, confirmer la pose et recharger la page. Les images et les captures restent en dehors de Git.
 
@@ -13,7 +15,40 @@ PIECESPOT_BUNDLE_MODELS=1 npm run build
 PIECESPOT_EXPORT_ONLY=1 npm run preview
 ```
 
-`PIECESPOT_EXPORT_ONLY=1 FLEXGLUE_PERF_GATE=1 npm run test:flexglue -- -g 'petit détail'` reproduit la régression publique. Le test part d’un détail de 53 × 40 px, tourne et assombrit la photo de la pièce, vérifie le passage par la recherche ciblée puis contrôle le centre, l’angle et l’échelle. Le centre proposé était à 1,7 px du centre attendu. L’essai distinct avec une pièce venue d’une autre référence conserve l’abstention.
+`PIECESPOT_EXPORT_ONLY=1 FLEXGLUE_PERF_GATE=1 npm run test:flexglue -- -g 'petit détail'` reproduit la régression publique. Le test part d’un détail de 53 × 40 px, tourne et assombrit la photo de la pièce, vérifie le passage par la recherche ciblée puis contrôle le centre, l’angle et l’échelle.
+
+Le test `-g 'deux pièces'` a placé ses deux pièces sur les cinq vues générales. Sur le même ordinateur, l’import et la recherche ont pris 25,8 s pour la première et 15,5 s pour la seconde, avec les vues du puzzle en cache.
+
+### Corpus reproductible
+
+Les mêmes scènes publiques et les mêmes fichiers de test sont utilisés pour chaque comparaison. Neuf pièces sont découpées de la référence avec une pose connue. Les largeurs vont de 38 à 125 px. Le corpus comprend des rotations, de faibles changements de perspective et de lumière, deux pièces étrangères et un morceau de ciel peu distinctif. Une pose est comptée correcte si son centre est à moins de 15 % du côté de la pièce (6 px minimum), son angle à moins de 0,28 rad et son échelle à moins de 22 %. Le contrôle porte aussi sur les autres propositions qui seraient visibles et sur les requêtes du navigateur.
+
+| Worker testé avec les vrais modèles dans Chromium | Pièces correctement placées | Pièces attendues sans proposition | Pièces mal placées | Abstentions attendues |
+| --- | ---: | ---: | ---: | ---: |
+| Production avant correction (`deef9f9`) | 2/9 | 6/9 | 1/9 | 3/3 |
+| Recherche généralisée | 9/9 | 0/9 | 0/9 | 3/3 |
+
+Le worker en production proposait une pose erronée sur le détail turquoise de 38 px avec 10 correspondances dans les vues générales. La vérification locale retrouve la pose attendue avec 99 correspondances. La pièce de pierre près du bord est retrouvée avec 89 correspondances une fois son masque pris en compte. La première version du correctif (`564a7b3`) s’abstenait encore sur l’enseigne de 48 px, retrouvée avec la présélection généralisée.
+
+```bash
+PIECESPOT_BUNDLE_MODELS=1 npm run build
+PIECESPOT_EXPORT_ONLY=1 FLEXGLUE_CORPUS=1 \
+  PLAYWRIGHT_JSON_OUTPUT_FILE=.qa/corpus-results.json \
+  ./node_modules/.bin/playwright test --project=corpus --reporter=list,json \
+  --output=.qa/corpus-results
+```
+
+Les [pièces du corpus](../tests/e2e/matching-corpus.ts) utilisent la référence historique du dépôt et les deux vues Berlin. Les vues Berlin sont installées avec `npm run models -- --samples`. Pour exécuter une seule scène, ajouter `-g 'corpus rue'`, `-g 'corpus vue-large'` ou `-g 'corpus gros-plan'`. `FLEXGLUE_CORPUS_SAMPLE=1,2` limite l’essai aux deux premières pièces de la scène.
+
+Pour reproduire la ligne `deef9f9`, créer la version du worker correspondante et relancer le corpus avec `FLEXGLUE_CORPUS_WORKER=.qa/worker-production.mjs`. Les assertions de justesse deviennent des mesures consignées dans le JSON.
+
+```bash
+mkdir -p .qa/worker-production
+git archive deef9f9 src models/flexglue.json | tar -x -C .qa/worker-production
+./node_modules/.bin/esbuild .qa/worker-production/src/flexglue/worker.ts \
+  --bundle --platform=browser --target=es2022 --format=esm --minify \
+  --conditions=onnxruntime-web-use-extern-wasm --outfile=.qa/worker-production.mjs
+```
 
 Les mesures portent sur ce portable avec les fichiers servis localement. Les pièces très petites, uniformes ou dont les détails diffèrent beaucoup de la référence peuvent encore conduire à une abstention.
 
@@ -125,9 +160,9 @@ PORT=4183 FLEXGLUE_PERF_GATE=1 PLAYWRIGHT_BROWSERS_PATH=.qa/browsers \
 ## Reproduire les vérifications
 
 - La préparation des poids, les versions Python et la commande hors ligne `scripts/quantize-mobile.py` sont dans le [README](../README.md#préparer-flexglue). `npm run models:browser -- --verify` contrôle aussi les variantes Brotli. `npm run models -- --verify --samples` vérifie les ONNX officiels et les images Berlin si ces fichiers ont été installés.
-- `npm run build`, `npm run typecheck`, `npm run lint` et `TSX_DISABLE_CACHE=1 npm test` couvrent l’export statique, les types, le lint et 14 tests unitaires. Les tests de lecture des modèles exercent un corps compressé décodé, un fichier tronqué, un dépassement et une empreinte erronée de même taille.
-- `npm run test:e2e` vérifie six parcours de l’interface avec worker simulé, sur desktop 1440 × 1000 et mobile émulé Pixel 7. Les captures sont sous `test-results/workbench-*/`. Les tests couvrent notamment le masque, les hypothèses, l’acceptation, IndexedDB, le rechargement, le remplacement et l’absence d’upload.
-- `FLEXGLUE_PERF_GATE=1 npm run test:flexglue -- --repeat-each=2` exécute deux passages des cinq tests réels. Le fichier `.qa/flexglue-results.json` contient les résultats et les pièces jointes de mesure. Les captures des deux poses sont sous `.qa/flexglue-results/`. Sur cette machine le cache Chromium se sélectionne avec `PLAYWRIGHT_BROWSERS_PATH=.qa/browsers`.
+- `npm run build`, `npm run typecheck`, `npm run lint` et `TSX_DISABLE_CACHE=1 npm test` couvrent l’export statique, les types, le lint et 24 tests unitaires. Les tests de lecture des modèles exercent un corps compressé décodé, un fichier tronqué, un dépassement et une empreinte erronée de même taille.
+- `npm run test:e2e` vérifie huit parcours de l’interface avec worker simulé, sur desktop 1440 × 1000 et mobile émulé Pixel 7. Les captures sont sous `test-results/workbench-*/`. Les tests couvrent notamment le masque, les hypothèses, l’acceptation, IndexedDB, le rechargement, le remplacement et l’absence d’upload.
+- `npm run test:flexglue` lance les six tests réels, dont la vérification d’un petit détail et le contrôle sur motifs répétés. Le fichier `.qa/flexglue-results.json` contient les résultats et les pièces jointes de mesure. Les captures des deux poses sont sous `.qa/flexglue-results/`. Sur cette machine le cache Chromium se sélectionne avec `PLAYWRIGHT_BROWSERS_PATH=.qa/browsers`.
 - `FLEXGLUE_VARIANT=reference256 npm run test:flexglue -- -g Berlin` compare les anciens fichiers `*_web256.onnx` conservés du commit `f722d58`. `FLEXGLUE_VARIANT=official` sélectionne les FP32 v0.1. `FLEXGLUE_BACKEND=webgpu` concerne la sonde Berlin.
 - `npm run test:android` exécute les mêmes assertions dans Chrome sur un Android physique. ADB ouvre deux tunnels temporaires, l’un vers Chrome, l’autre vers le site local. Chaque essai dispose de sa propre origine et de son onglet. Le test relève le modèle, la version de Chrome et l’isolation de l’origine. Il exige un Android physique et contrôle chaque durée contre 60 000 ms. Les résultats des trois passages figurent dans `.qa/android-results.json`. Si plusieurs appareils sont branchés, `ANDROID_SERIAL` sélectionne celui à tester. [Débogage USB dans Chrome](https://developer.chrome.com/docs/devtools/remote-debugging/).
 - `git diff --exit-code origin/main -- run.py requirements.txt piece_image.jpg puzzle_image.jpg result.gif` vérifie la préservation du workflow historique. L’exécution de l’ancien programme requiert `backgroundremover`, absent sur cette machine.

@@ -149,7 +149,9 @@ async function search({ id, reference: photo, cutout }: SearchRequest) {
           target: { x: target.x + region.x, y: target.y + region.y },
           score,
         }));
-        candidates.push(...fitCandidates(mapped, cutout, photo));
+        // A broad view tries many possible placements. Leave sparse support to the
+        // detail pass, which can check a smaller region against the printed colours.
+        candidates.push(...fitCandidates(mapped, cutout, photo).filter(({ inliers }) => inliers >= 12));
         searchedViews++;
       }
     } finally {

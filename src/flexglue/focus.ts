@@ -1,6 +1,6 @@
 import type { Pose, Raster } from "../types";
 
-export type FocusHint = { pose: Pose; correlation: number };
+type FocusHint = { pose: Pose; correlation: number };
 type SignalImage = { width: number; height: number; colors: Float32Array };
 type Template = { x: number[]; y: number[]; colors: Float32Array; energy: number };
 // Poses in the reduced reference, with x and y measured from pixel centres.
@@ -8,6 +8,8 @@ type Trial = { x: number; y: number; angle: number; side: number; score: number 
 const longSide = 320;
 const scales = [0.055, 0.070, 0.090, 0.115, 0.145, 0.183, 0.230, 0.290];
 const turns = 24;
+const coarseGrid = 6;
+const zoomStep = 0.090 / 0.115;
 const minCorrelation = 0.56;
 
 function pooledSignals(source: Raster, width: number, height: number, masked: boolean): SignalImage {
@@ -93,14 +95,61 @@ function compare(template: Template, sampled: Float32Array, cells: Int32Array, o
   return energy < cells.length * 36 || dot <= 0 ? 0 : dot / Math.sqrt(energy * template.energy);
 }
 
-function shortlist(reference: SignalImage, template: Template) {
-  const { width, height, colors } = reference;
+function summedColors({ width, height, colors }: SignalImage) {
+  const stride = (width + 1) * 3;
+  const sums = new Float64Array((height + 1) * stride);
+  for (let y = 0; y < height; y++) {
+    const line = [0, 0, 0];
+    for (let x = 0; x < width; x++) {
+      const p = (y * width + x) * 3;
+      const q = (y + 1) * stride + (x + 1) * 3;
+      for (let c = 0; c < 3; c++) {
+        line[c] += colors[p + c];
+        sums[q + c] = sums[q + c - stride] + line[c];
+      }
+    }
+  }
+  return sums;
+}
+
+function boxBlur({ width, height }: SignalImage, sums: Float64Array, radius: number) {
+  const colors = new Float32Array(width * height * 3);
+  const stride = (width + 1) * 3;
+  for (let y = 0; y < height; y++) {
+    const top = Math.max(0, y - radius), bottom = Math.min(height, y + radius + 1);
+    for (let x = 0; x < width; x++) {
+      const left = Math.max(0, x - radius), right = Math.min(width, x + radius + 1);
+      const area = (bottom - top) * (right - left);
+      const p = (y * width + x) * 3;
+      const topLeft = top * stride + left * 3, topRight = top * stride + right * 3;
+      const bottomLeft = bottom * stride + left * 3, bottomRight = bottom * stride + right * 3;
+      for (let c = 0; c < 3; c++) {
+        colors[p + c] = (sums[bottomRight + c] - sums[topRight + c] - sums[bottomLeft + c] + sums[topLeft + c]) / area;
+      }
+    }
+  }
+  return colors;
+}
+
+function shortlist(reference: SignalImage, template: Template, smooth: boolean) {
+  const { width, height } = reference;
+  const sums = smooth ? summedColors(reference) : null;
+  let previousRadius = 0;
+  let filtered = reference.colors;
   const bucketsWide = Math.ceil(width / 14);
   const bucketsHigh = Math.ceil(height / 14);
   const sides = new Set(scales.map((scale) => Math.round(scale * Math.min(width, height))));
   const seeds: Trial[] = [];
+  const perScale: Trial[] = [];
   for (const side of sides) {
     if (side < 10) continue;
+    // The piece template averages a cell. Match that bandwidth in the reference
+    // before comparing at integer offsets, especially for fine print and lettering.
+    const radius = Math.max(1, Math.round(side / (2 * coarseGrid + 1)));
+    if (sums && radius !== previousRadius) {
+      filtered = boxBlur(reference, sums, radius);
+      previousRadius = radius;
+    }
     const buckets: (Trial | undefined)[] = new Array(bucketsWide * bucketsHigh);
     const stride = Math.max(2, Math.round(side / 10));
     for (let turn = 0; turn < turns; turn++) {
@@ -112,16 +161,22 @@ function shortlist(reference: SignalImage, template: Template) {
       const right = Math.min(width, width - Math.max(...dx)), bottom = Math.min(height, height - Math.max(...dy));
       for (let y = top; y < bottom; y += stride) {
         for (let x = left; x < right; x += stride) {
-          const score = compare(template, colors, cells, (y * width + x) * 3);
+          const score = compare(template, filtered, cells, (y * width + x) * 3);
           if (score < 0.48) continue;
           const bin = Math.floor(y / 14) * bucketsWide + Math.floor(x / 14);
           if (score > (buckets[bin]?.score ?? 0)) buckets[bin] = { x, y, angle, side, score };
         }
       }
     }
-    for (const bucket of buckets) if (bucket) seeds.push(bucket);
+    const peaks = buckets.filter((bucket): bucket is Trial => bucket !== undefined).sort((a, b) => b.score - a.score);
+    seeds.push(...peaks);
+    if (smooth) perScale.push(...peaks.slice(0, 18));
   }
-  return seeds.sort((a, b) => b.score - a.score).slice(0, 96);
+  // Reserve some refinements at each scale so a run of strong peaks on one
+  // scale cannot exhaust the budget for smaller or larger pieces.
+  const leading = seeds.sort((a, b) => b.score - a.score).slice(0, smooth ? 64 : 96);
+  if (!smooth) return leading;
+  return [...new Set([...leading, ...perScale])];
 }
 
 function refine(reference: SignalImage, template: Template, seed: Trial, lower = 8, upper = Number.POSITIVE_INFINITY): Trial {
@@ -165,15 +220,8 @@ function refine(reference: SignalImage, template: Template, seed: Trial, lower =
   return best;
 }
 
-/** Shortlist zooms for FlexGlue. No photometric hint is presented to the user on its own. */
-export function focusHints(reference: Raster, cutout: Raster): FocusHint[] {
-  const coarse = printTemplate(cutout, 8);
-  const fine = printTemplate(cutout, 15);
-  if (!coarse || !fine) return [];
-  const ratio = Math.min(1, longSide / Math.max(reference.width, reference.height));
-  const width = Math.max(1, Math.round(reference.width * ratio)), height = Math.max(1, Math.round(reference.height * ratio));
-  const image = pooledSignals(reference, width, height, false);
-  const trials = shortlist(image, coarse).map((seed) => refine(image, fine, seed)).sort((a, b) => b.score - a.score);
+function peaks(image: SignalImage, coarse: Template, fine: Template, smooth: boolean) {
+  const trials = shortlist(image, coarse, smooth).map((seed) => refine(image, fine, seed)).sort((a, b) => b.score - a.score);
   const chosen: Trial[] = [];
   for (const trial of trials) {
     if (trial.score < minCorrelation) break;
@@ -184,7 +232,7 @@ export function focusHints(reference: Raster, cutout: Raster): FocusHint[] {
   return chosen.map((seed) => {
     // Revisit each peak one scale level smaller. A broad patch can explain the same
     // colours while shifting small printed details by several reference pixels.
-    const side = seed.side * (scales[2] / scales[3]);
+    const side = seed.side * zoomStep;
     if (side < 10) return seed;
     const shift = Math.round(seed.side / 10);
     let best = seed;
@@ -195,7 +243,30 @@ export function focusHints(reference: Raster, cutout: Raster): FocusHint[] {
       }
     }
     return best;
-  }).sort((a, b) => b.score - a.score).map(({ x, y, angle, side, score }) => ({
+  }).sort((a, b) => b.score - a.score);
+}
+
+/** Shortlist zooms for FlexGlue. No photometric hint is presented to the user on its own. */
+export function focusHints(reference: Raster, cutout: Raster): FocusHint[] {
+  const sharp = printTemplate(cutout, 8);
+  const coarse = printTemplate(cutout, coarseGrid) ?? sharp;
+  const fine = printTemplate(cutout, 15);
+  if (!coarse || !fine) return [];
+  const ratio = Math.min(1, longSide / Math.max(reference.width, reference.height));
+  const width = Math.max(1, Math.round(reference.width * ratio)), height = Math.max(1, Math.round(reference.height * ratio));
+  const image = pooledSignals(reference, width, height, false);
+  const filtered = peaks(image, coarse, fine, true);
+  const detailed = sharp && peaks(image, sharp, fine, false)[0];
+  // Reserve one verification for the best sharp seed if smoothing changed the
+  // scale, orientation or region enough to give FlexGlue a different crop.
+  if (detailed && !filtered.some((trial) => {
+    const angle = trial.angle - detailed.angle;
+    return Math.hypot(trial.x - detailed.x, trial.y - detailed.y) < 1
+      && Math.abs(trial.side - detailed.side) < 1
+      && Math.abs(Math.atan2(Math.sin(angle), Math.cos(angle))) < Math.PI / 90;
+  })) filtered.push(detailed);
+
+  return filtered.map(({ x, y, angle, side, score }) => ({
     pose: {
       x: (x + 0.5) * reference.width / width,
       y: (y + 0.5) * reference.height / height,
