@@ -56,7 +56,7 @@ Les mesures portent sur ce portable avec les fichiers servis localement. Les pi�
 
 Le 4 décembre 2026, `curl -I` a confirmé que le site répondait sur `piecespot.com` et `piecespot.vercel.app`. Le worker et le binaire WASM répondaient sur le domaine Vercel. Sur le domaine public, le manifeste et les deux ONNX quantifiés renvoyaient une 404. Le serveur local trouvait ces fichiers dans `.flexglue/models/`, un dossier ignoré par Git.
 
-`PIECESPOT_BUNDLE_MODELS=1 npm run build` produit un export autonome contenant les deux ONNX vérifiés et les licences. Le build a aussi été testé avec une source HTTPS authentifiée en boucle locale. Il a accepté les vrais fichiers et rejeté un ONNX corrompu de même taille sans émettre de manifeste. Le schéma de Vercel et les chemins des en-têtes ont été contrôlés. [Déployer sur Vercel](../README.md#déployer-sur-vercel).
+`PIECESPOT_BUNDLE_MODELS=1 npm run build` produit un export autonome contenant les deux ONNX vérifiés et les licences. Le build a aussi été testé avec une source HTTPS authentifiée en boucle locale. Il a accepté les vrais fichiers et rejeté un ONNX corrompu de même taille sans émettre de manifeste. Le schéma de Vercel et les chemins des en-têtes ont été contrôlés. [Déployer sur Vercel](installation.md#déployer-sur-vercel).
 
 `PIECESPOT_EXPORT_ONLY=1 npm run test:e2e` valide les huit parcours sur desktop et mobile émulé. La page affiche PieceSpot et propose de réessayer après une 404 sur le manifeste. Le code HTTP et le chemin sont disponibles dans la console. L’essai vérifie aussi qu’une nouvelle tentative peut réussir avec la même photo.
 
@@ -159,7 +159,7 @@ PORT=4183 FLEXGLUE_PERF_GATE=1 PLAYWRIGHT_BROWSERS_PATH=.qa/browsers \
 
 ## Reproduire les vérifications
 
-- La préparation des poids, les versions Python et la commande hors ligne `scripts/quantize-mobile.py` sont dans le [README](../README.md#préparer-flexglue). `npm run models:browser -- --verify` contrôle aussi les variantes Brotli. `npm run models -- --verify --samples` vérifie les ONNX officiels et les images Berlin si ces fichiers ont été installés.
+- La préparation des poids, les versions Python et la commande hors ligne `scripts/quantize-mobile.py` sont dans le [guide d’installation](installation.md#préparer-flexglue). `npm run models:browser -- --verify` contrôle aussi les variantes Brotli. `npm run models -- --verify --samples` vérifie les ONNX officiels et les images Berlin si ces fichiers ont été installés.
 - `npm run build`, `npm run typecheck`, `npm run lint` et `TSX_DISABLE_CACHE=1 npm test` couvrent l’export statique, les types, le lint et 24 tests unitaires. Les tests de lecture des modèles exercent un corps compressé décodé, un fichier tronqué, un dépassement et une empreinte erronée de même taille.
 - `npm run test:e2e` vérifie huit parcours de l’interface avec worker simulé, sur desktop 1440 × 1000 et mobile émulé Pixel 7. Les captures sont sous `test-results/workbench-*/`. Les tests couvrent notamment le masque, les hypothèses, l’acceptation, IndexedDB, le rechargement, le remplacement et l’absence d’upload.
 - `npm run test:flexglue` lance les six tests réels, dont la vérification d’un petit détail et le contrôle sur motifs répétés. Le fichier `.qa/flexglue-results.json` contient les résultats et les pièces jointes de mesure. Les captures des deux poses sont sous `.qa/flexglue-results/`. Sur cette machine le cache Chromium se sélectionne avec `PLAYWRIGHT_BROWSERS_PATH=.qa/browsers`.

@@ -1,12 +1,44 @@
 # PieceSpot
 
-Un atelier pour retrouver l’emplacement d’une pièce sur une image de puzzle. Importez une référence recadrée aux bords du puzzle, puis prenez ou importez une photo d’une seule pièce, à plat sur un fond uni contrastant. L’atelier affiche le détourage, propose les poses trouvées par FlexGlue et enregistre celles que vous confirmez.
+Retrouvez où placer une pièce sur l’image de votre puzzle. Importez l’image complète du puzzle et une photo de la pièce, prise de dessus sur un fond uni. Vos photos et les poses confirmées restent dans le navigateur.
 
-L’application Next.js s’exporte en site statique. Le détourage et la recherche s’exécutent dans le navigateur. IndexedDB conserve un puzzle actif sur l’appareil, avec ses pièces confirmées. L’application fonctionne sans compte, serveur de traitement, police distante ou télémétrie.
+[Ouvrir PieceSpot](https://piecespot.com)
 
-## Utiliser le web en local
+![Atelier PieceSpot avec le puzzle noir et blanc, la photo du groupe de deux pièces, son détourage et la pose proposée](docs/images/atelier.webp)
 
-Le projet utilise Node.js 22.
+_Le groupe de deux pièces est reconstitué à partir du puzzle en noir et blanc. La pose affichée est calculée dans l’atelier._
+
+## Comment la recherche fonctionne
+
+```mermaid
+flowchart TB
+    R("Image de référence<br/>Vue entière et tuiles") --> M("Comparaison des points · FlexGlue")
+    P("Photo de la pièce<br/>Détourage") --> M
+    M -->|Points concordants| S("Pose à confirmer<br/>Position, rotation et échelle")
+    M -->|Trop peu de points| Z("Zones à agrandir<br/>Plusieurs angles et échelles")
+    Z --> V("Vérification locale · FlexGlue")
+    V -->|Pose plausible| S
+    V -->|Accord insuffisant| A("Aucun emplacement proposé")
+    classDef input fill:#f7f3e8,stroke:#9d9685,color:#27382f;
+    classDef matching fill:#294b3d,stroke:#294b3d,color:#ffffff;
+    classDef detail fill:#eeeade,stroke:#9d9685,color:#27382f;
+    classDef outcome fill:#e1eee2,stroke:#78917c,color:#27382f;
+    classDef none fill:#f3e8df,stroke:#aa8b77,color:#513724;
+    class R,P input;
+    class M,V matching;
+    class Z detail;
+    class S outcome;
+    class A none;
+    linkStyle default stroke:#788277,stroke-width:1.5px;
+```
+
+Les bords de la photo servent à estimer la couleur du fond et à isoler la silhouette. Quand les vues générales donnent trop peu de correspondances, PieceSpot compare la couleur et la luminosité du motif sous plusieurs angles et à plusieurs tailles. FlexGlue vérifie les zones retenues en rapprochant les points imprimés sur la pièce et sur la référence.
+
+![Détail du groupe de deux pièces positionné sur l’image du puzzle](docs/images/groupe-position.webp)
+
+## Lancer en local
+
+Node.js 22 est requis pour lancer l’atelier en local.
 
 ```bash
 npm ci
@@ -14,86 +46,6 @@ npm run build
 npm run preview
 ```
 
-Ouvrez [l’atelier local](http://127.0.0.1:4173). L’import, le détourage et la sauvegarde sont utilisables dès cette étape. Pour la recherche, préparez l’export FlexGlue navigateur décrit ci-dessous. Le moteur et les deux ONNX sont chargés à la demande lorsque vous cliquez sur **Rechercher sur le puzzle**.
+Ouvrez [l’atelier local](http://127.0.0.1:4173).
 
-### Préparer FlexGlue
-
-Le profil mobile utilise le checkpoint officiel FlexGlue v0.1. Le descripteur travaille à 224 × 224 et le matcher utilise la tête entraînée de la troisième couche. Les poids des projections sont quantifiés sur 4 bits, ceux des convolutions sur 8 bits. Les deux ONNX occupent 69,3 Mo. Le serveur local les transfère en environ 62,6 Mo avec Brotli, auxquels s’ajoutent 3,3 Mo pour le binaire WebAssembly compressé. La barre de progression compte les octets de modèle effectivement décodés. Consultez les conditions du backbone avant utilisation ou hébergement. [Licence DINOv3](https://github.com/cvg/FlexGlue/releases/download/v0.1/DINOv3_LICENSE.md).
-
-La conversion ci-dessous utilise Python 3.14 sous Linux, une seule fois sur l’ordinateur. Le script contrôle le SHA256 de l’archive upstream et du checkpoint avant l’export, puis celui de chaque ONNX. L’inférence s’exécute dans le navigateur du visiteur.
-
-```bash
-npm run models -- --accept-dinov3 --checkpoint --samples
-mkdir -p .qa
-curl -fsSL https://codeload.github.com/cvg/FlexGlue/tar.gz/99920296d082c9405ebfd612d674efe288e74881 -o .qa/flexglue-upstream.tar.gz
-python3 -m venv .qa/onnx
-.qa/onnx/bin/python -m pip install torch==2.15.0+cpu --index-url https://download.pytorch.org/whl/cpu
-.qa/onnx/bin/python -m pip install onnx==1.23.2 onnxscript==0.7.2 onnx-ir==1.1.0 onnxruntime==1.32.0 numpy==2.5.5 protobuf==7.36.2 opencv-python-headless==5.1.0.95
-OMP_NUM_THREADS=3 MKL_NUM_THREADS=3 .qa/onnx/bin/python scripts/quantize-mobile.py
-npm run models:browser -- .qa/mobile
-npm run models:browser -- --verify
-```
-
-Le serveur local associe `.flexglue/models/` au chemin `/models/`. Pour assembler un export autonome à partir des fichiers installés et le tester sans cet accès, exécutez les deux commandes suivantes.
-
-```bash
-PIECESPOT_BUNDLE_MODELS=1 npm run build
-PIECESPOT_EXPORT_ONLY=1 npm run preview
-```
-
-### Déployer sur Vercel
-
-Vercel sert le dossier `out/`. Un build Git standard fournit déjà l’interface et le moteur du navigateur. Les deux fichiers ONNX se préparent à part et doivent être fournis au build pour activer la recherche. Vérifiez les conditions de la licence DINOv3 avant leur mise à disposition. Le build vérifie la taille et le SHA256, puis place dans `out/models/` les deux ONNX, le manifeste généré et les copies des licences DINOv3 et FlexGlue. [Licence DINOv3](models/licenses/DINOv3_LICENSE.md).
-
-Pour les déploiements automatiques depuis Git, placez les deux ONNX quantifiés dans un stockage HTTPS en conservant leurs noms épinglés. Sur Hugging Face, joignez les licences au dépôt de modèles et utilisez `https://huggingface.co/<compte>/<dépôt>/resolve/<révision>/` comme valeur de `PIECESPOT_MODELS_URL`. La révision complète fixe les fichiers utilisés. Le build suit les redirections HTTPS du téléchargement. Un dépôt public se lit sans jeton. [URL de téléchargement Hugging Face](https://huggingface.co/docs/huggingface_hub/package_reference/file_download#huggingface_hub.hf_hub_url).
-
-Vous pouvez aussi utiliser un stockage Vercel Blob privé relié au projet PieceSpot. Utilisez les chemins indiqués afin de conserver les noms épinglés. [Vercel Blob privé](https://vercel.com/docs/vercel-blob/private-storage) · [Commandes Blob](https://vercel.com/docs/cli/blob).
-
-```bash
-npx vercel link
-npx vercel blob put .flexglue/models/flexglue_descriptor_d480fa5eb66bcfc4.onnx --access private --pathname models/flexglue_descriptor_d480fa5eb66bcfc4.onnx
-npx vercel blob put .flexglue/models/flexglue_matcher_6225d04ab15fdb6b.onnx --access private --pathname models/flexglue_matcher_6225d04ab15fdb6b.onnx
-```
-
-Dans **Settings → Environment Variables** sur Vercel, ajoutez `PIECESPOT_MODELS_URL` en Production et, si souhaité, en Preview. Utilisez le préfixe commun des deux URL renvoyées, par exemple `https://<identifiant>.private.blob.vercel-storage.com/models/`. Pour un Blob privé connecté, le build utilise le jeton Vercel OIDC ou le jeton Blob disponible. Pour une autre source HTTPS privée, configurez `PIECESPOT_MODELS_TOKEN` si celle-ci attend un jeton Bearer. Le navigateur lit les fichiers sur le domaine du site. Les jetons restent dans les variables du build. [Variables d’environnement Vercel](https://vercel.com/docs/environment-variables).
-
-Relancez ensuite un déploiement. `https://piecespot.com/models/flexglue-mobile.json` doit répondre en JSON et les deux fichiers qu’il déclare doivent répondre en HTTP 200. Lancez une recherche dans l’atelier pour vérifier le parcours complet. `vercel.json` active les en-têtes COOP et COEP sur le site et le cache des noms de fichiers épinglés.
-
-Pour un déploiement ponctuel depuis le poste où les ONNX sont déjà installés, vous pouvez aussi utiliser le déploiement précompilé. [Déploiement Vercel en ligne de commande](https://vercel.com/docs/cli/deploying-from-cli).
-
-```bash
-npx vercel pull --environment=production
-PIECESPOT_BUNDLE_MODELS=1 npx vercel build --prod
-npx vercel deploy --prebuilt --prod
-```
-
-Le nom public est [piecespot.com](https://piecespot.com). Chaque adresse garde ses propres puzzles sur l’appareil. Ouvrez la même adresse pour retrouver les pièces déjà confirmées.
-
-### Tests
-
-```bash
-npx playwright install chromium
-npm run lint
-npm run typecheck
-npm test
-npm run build
-npm run test:e2e
-npm run test:flexglue
-```
-
-`test:e2e` couvre l’interface sur desktop et mobile émulé avec des poses simulées et un chargement réellement interrompu par une réponse HTTP 404. `test:flexglue` lance Chromium avec les ONNX réels. `FLEXGLUE_PERF_GATE=1 npm run test:flexglue` impose moins de 60 s pour chaque pièce, du début de l’import à la fin de l’animation ou à l’affichage de l’abstention. Sur un export autonome, `PIECESPOT_EXPORT_ONLY=1` force le serveur de test à lire les fichiers de recherche dans `out/`.
-
-Sur Pixel 9, l’estimation est d’environ **30 s pour la première pièce et 15 s pour la suivante** sur le même puzzle, avec quatre threads WASM et hors téléchargement initial. [Mesures et méthode d’estimation](docs/validation.md#estimation-sur-pixel-9).
-
-Un banc facultatif permet aussi de mesurer un Android physique. Avec le débogage USB autorisé et Chrome ouvert sur l’appareil déverrouillé, `npm run test:android` teste trois passages via un tunnel vers le serveur local et consigne le modèle, la version de Chrome et les durées.
-
-## Outil Python historique
-
-`run.py`, ses dépendances et ses images d’exemple sont disponibles pour le workflow d’origine, qui détoure avec BackgroundRemover et compare les points avec ORB.
-
-```bash
-python -m pip install -r requirements.txt
-python ./run.py --puzzle-image-path ./puzzle_image.jpg --piece-image-path ./piece_image.jpg --number-assembly-pieces 2
-```
-
-Consultez `python ./run.py -h` pour les options et [result.gif](result.gif) pour le résultat historique.
+La recherche charge à la demande les modèles FlexGlue pour navigateur. [Préparer les modèles et héberger le site](docs/installation.md) · [Tests et validation](docs/validation.md) · [Outil Python d’origine](docs/installation.md#outil-python-historique).
