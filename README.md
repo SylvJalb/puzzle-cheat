@@ -45,7 +45,9 @@ PIECESPOT_EXPORT_ONLY=1 npm run preview
 
 Vercel sert le dossier `out/`. Un build Git standard fournit déjà l’interface et le moteur du navigateur. Les deux fichiers ONNX se préparent à part et doivent être fournis au build pour activer la recherche. Vérifiez les conditions de la licence DINOv3 avant leur mise à disposition. Le build vérifie la taille et le SHA256, puis place dans `out/models/` les deux ONNX, le manifeste généré et les copies des licences DINOv3 et FlexGlue. [Licence DINOv3](models/licenses/DINOv3_LICENSE.md).
 
-Pour les déploiements automatiques depuis Git, préparez les fichiers avec la section précédente et transférez **seulement les deux ONNX quantifiés** dans un stockage HTTPS qui accepte une lecture directe. Voici les commandes pour un stockage Vercel Blob privé relié au projet PieceSpot. Utilisez les chemins indiqués afin de conserver les noms épinglés. [Vercel Blob privé](https://vercel.com/docs/vercel-blob/private-storage) · [Commandes Blob](https://vercel.com/docs/cli/blob).
+Pour les déploiements automatiques depuis Git, placez les deux ONNX quantifiés dans un stockage HTTPS en conservant leurs noms épinglés. Sur Hugging Face, joignez les licences au dépôt de modèles et utilisez `https://huggingface.co/<compte>/<dépôt>/resolve/<révision>/` comme valeur de `PIECESPOT_MODELS_URL`. La révision complète fixe les fichiers utilisés. Le build suit les redirections HTTPS du téléchargement. Un dépôt public se lit sans jeton. [URL de téléchargement Hugging Face](https://huggingface.co/docs/huggingface_hub/package_reference/file_download#huggingface_hub.hf_hub_url).
+
+Vous pouvez aussi utiliser un stockage Vercel Blob privé relié au projet PieceSpot. Utilisez les chemins indiqués afin de conserver les noms épinglés. [Vercel Blob privé](https://vercel.com/docs/vercel-blob/private-storage) · [Commandes Blob](https://vercel.com/docs/cli/blob).
 
 ```bash
 npx vercel link

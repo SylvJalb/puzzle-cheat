@@ -10,22 +10,37 @@ const root = new URL("../", import.meta.url);
 const output = fileURLToPath(new URL("out/", root));
 const configuredUrl = process.env.PIECESPOT_MODELS_URL;
 const includeLocal = process.env.PIECESPOT_BUNDLE_MODELS === "1";
+const redirectStatuses = new Set([301, 302, 303, 307, 308]);
+const maxRedirects = 5;
 
 async function openModel(asset, remote) {
   if (!remote) return createReadStream(new URL(`.flexglue/models/${asset.name}`, root));
   const privateBlob = remote.hostname.endsWith(".private.blob.vercel-storage.com");
   const token = process.env.PIECESPOT_MODELS_TOKEN
     ?? (privateBlob ? process.env.VERCEL_OIDC_TOKEN ?? process.env.BLOB_READ_WRITE_TOKEN : undefined);
-  const response = await fetch(new URL(asset.name, remote), {
-    redirect: "error",
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-    signal: AbortSignal.timeout(180_000),
-  });
-  if (!response.ok || !response.body) {
+  let url = new URL(asset.name, remote);
+  let authorization = token ? `Bearer ${token}` : undefined;
+  const signal = AbortSignal.timeout(180_000);
+
+  for (let redirects = 0; redirects <= maxRedirects; redirects++) {
+    const response = await fetch(url, {
+      redirect: "manual",
+      headers: authorization ? { Authorization: authorization } : {},
+      signal,
+    });
+    if (response.ok && response.body) return Readable.fromWeb(response.body);
     await response.body?.cancel().catch(() => {});
-    throw new Error(`HTTP ${response.status} depuis PIECESPOT_MODELS_URL.`);
+    if (!redirectStatuses.has(response.status)) throw new Error(`HTTP ${response.status} depuis PIECESPOT_MODELS_URL.`);
+
+    const location = response.headers.get("location");
+    const next = location ? URL.parse(location, url) : null;
+    if (next?.protocol !== "https:" || next.username || next.password) {
+      throw new Error("Redirection HTTPS invalide depuis PIECESPOT_MODELS_URL.");
+    }
+    if (next.origin !== url.origin) authorization = undefined;
+    url = next;
   }
-  return Readable.fromWeb(response.body);
+  throw new Error(`Trop de redirections depuis PIECESPOT_MODELS_URL (maximum ${maxRedirects}).`);
 }
 
 async function exportModels() {

@@ -28,11 +28,25 @@ async function buildFixture(t: TestContext) {
     await writeFile(join(root, ".flexglue", "models", browser[role].name), data);
   }
   await writeFile(join(root, "models/flexglue.json"), JSON.stringify({ ...pin, browser }));
-  const run = (includeModels: boolean) => exec(process.execPath, [join(root, "scripts", scripts[0])], {
-    cwd: root,
-    env: { ...process.env, PIECESPOT_BUNDLE_MODELS: includeModels ? "1" : "", PIECESPOT_MODELS_URL: "", PIECESPOT_MODELS_TOKEN: "", VERCEL: "1" },
-  });
-  return { root, browser, run };
+  const run = (includeModels: boolean) => runExport([], includeModels);
+  const runFromRemote = async (mock: string) => {
+    const preload = join(root, "fetch.mjs");
+    await writeFile(preload, mock);
+    return runExport(["--import", preload], false, "https://hub.example/resolve/revision/");
+  };
+  function runExport(args: string[], includeModels: boolean, remote = "") {
+    return exec(process.execPath, [...args, join(root, "scripts", scripts[0])], {
+      cwd: root,
+      env: {
+        ...process.env,
+        PIECESPOT_BUNDLE_MODELS: includeModels ? "1" : "",
+        PIECESPOT_MODELS_URL: remote,
+        PIECESPOT_MODELS_TOKEN: remote ? "fixture-token" : "",
+        VERCEL: "1",
+      },
+    });
+  }
+  return { root, browser, run, runFromRemote };
 }
 
 test("l’export statique inclut les deux fichiers vérifiés, le manifeste et les licences sur demande", async (t) => {
@@ -53,5 +67,38 @@ test("un fichier de poids corrompu ne laisse aucun manifeste ni export partiel",
   const { root, browser, run } = await buildFixture(t);
   await writeFile(join(root, ".flexglue/models", browser.matcher.name), "xxxxxxx");
   await assert.rejects(run(true), /SHA256 inattendu/);
+  assert.deepEqual(await readdir(join(root, "out")), []);
+});
+
+test("l’export suit une redirection vers le CDN sans lui transmettre le jeton du dépôt", async (t) => {
+  const { root, browser, runFromRemote } = await buildFixture(t);
+  await runFromRemote(`
+    import assert from "node:assert/strict";
+    globalThis.fetch = async (url, options) => {
+      assert.equal(options.redirect, "manual");
+      const authorization = new Headers(options.headers).get("authorization");
+      const name = url.pathname.split("/").at(-1);
+      if (url.hostname === "hub.example") {
+        assert.equal(authorization, "Bearer fixture-token");
+        if (url.pathname.startsWith("/resolve/")) return Response.redirect(new URL("/cache/" + name, url));
+        return Response.redirect("https://cdn.example/" + name + "?signature=keep%2Bme", 307);
+      }
+      assert.equal(url.hostname, "cdn.example");
+      assert.equal(url.search, "?signature=keep%2Bme");
+      assert.equal(authorization, null);
+      return new Response(name.includes("descriptor") ? "descriptor" : "matcher");
+    };
+  `);
+  assert.equal(await readFile(join(root, "out/models", browser.matcher.name), "utf8"), "matcher");
+});
+
+test("l’export refuse une redirection de téléchargement vers HTTP", async (t) => {
+  const { root, runFromRemote } = await buildFixture(t);
+  await assert.rejects(runFromRemote(`
+    globalThis.fetch = async (url) => {
+      if (url.protocol === "http:") throw new Error("Une requête non chiffrée a été envoyée.");
+      return Response.redirect("http://cdn.example/model.onnx");
+    };
+  `), /Redirection HTTPS invalide/);
   assert.deepEqual(await readdir(join(root, "out")), []);
 });
