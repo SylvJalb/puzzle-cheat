@@ -1,4 +1,4 @@
-# Puzzle Cheat
+# PieceSpot
 
 Un atelier pour retrouver l’emplacement d’une pièce sur une image de puzzle. Importez une référence recadrée aux bords du puzzle, puis prenez ou importez une photo d’une seule pièce, à plat sur un fond uni contrastant. L’atelier affiche le détourage, propose les poses trouvées par FlexGlue et enregistre celles que vous confirmez.
 
@@ -34,7 +34,40 @@ npm run models:browser -- .qa/mobile
 npm run models:browser -- --verify
 ```
 
-Le serveur local associe `.flexglue/models/` au chemin `/models/`. Pour un hébergement statique à la racine d’une origine HTTPS, les fichiers nécessaires sont le manifeste `flexglue-mobile.json`, les deux ONNX qu’il désigne et l’export `out/`. Les variantes `.br` se servent avec la négociation `Accept-Encoding`, `Content-Encoding: br` et `Vary: Accept-Encoding`. Les noms des ONNX contiennent leur empreinte pour permettre un cache HTTP immutable. Servez le manifeste avec revalidation. COOP `same-origin` et COEP `require-corp` activent le WASM multithread. Les conditions de redistribution des poids figurent dans le [rapport de validation](docs/validation.md).
+Le serveur local associe `.flexglue/models/` au chemin `/models/`. Pour assembler un export autonome à partir des fichiers installés et le tester sans cet accès, exécutez les deux commandes suivantes.
+
+```bash
+PIECESPOT_BUNDLE_MODELS=1 npm run build
+PIECESPOT_EXPORT_ONLY=1 npm run preview
+```
+
+### Déployer sur Vercel
+
+Vercel sert le dossier `out/`. Un build Git standard fournit déjà l’interface et le moteur du navigateur. Les deux fichiers ONNX se préparent à part et doivent être fournis au build pour activer la recherche. Vérifiez les conditions de la licence DINOv3 avant leur mise à disposition. Le build vérifie la taille et le SHA256, puis place dans `out/models/` les deux ONNX, le manifeste généré et les copies des licences DINOv3 et FlexGlue. [Licence DINOv3](models/licenses/DINOv3_LICENSE.md).
+
+Pour les déploiements automatiques depuis Git, placez les deux ONNX quantifiés dans un stockage HTTPS en conservant leurs noms épinglés. Sur Hugging Face, joignez les licences au dépôt de modèles et utilisez `https://huggingface.co/<compte>/<dépôt>/resolve/<révision>/` comme valeur de `PIECESPOT_MODELS_URL`. La révision complète fixe les fichiers utilisés. Le build suit les redirections HTTPS du téléchargement. Un dépôt public se lit sans jeton. [URL de téléchargement Hugging Face](https://huggingface.co/docs/huggingface_hub/package_reference/file_download#huggingface_hub.hf_hub_url).
+
+Vous pouvez aussi utiliser un stockage Vercel Blob privé relié au projet PieceSpot. Utilisez les chemins indiqués afin de conserver les noms épinglés. [Vercel Blob privé](https://vercel.com/docs/vercel-blob/private-storage) · [Commandes Blob](https://vercel.com/docs/cli/blob).
+
+```bash
+npx vercel link
+npx vercel blob put .flexglue/models/flexglue_descriptor_d480fa5eb66bcfc4.onnx --access private --pathname models/flexglue_descriptor_d480fa5eb66bcfc4.onnx
+npx vercel blob put .flexglue/models/flexglue_matcher_6225d04ab15fdb6b.onnx --access private --pathname models/flexglue_matcher_6225d04ab15fdb6b.onnx
+```
+
+Dans **Settings → Environment Variables** sur Vercel, ajoutez `PIECESPOT_MODELS_URL` en Production et, si souhaité, en Preview. Utilisez le préfixe commun des deux URL renvoyées, par exemple `https://<identifiant>.private.blob.vercel-storage.com/models/`. Pour un Blob privé connecté, le build utilise le jeton Vercel OIDC ou le jeton Blob disponible. Pour une autre source HTTPS privée, configurez `PIECESPOT_MODELS_TOKEN` si celle-ci attend un jeton Bearer. Le navigateur lit les fichiers sur le domaine du site. Les jetons restent dans les variables du build. [Variables d’environnement Vercel](https://vercel.com/docs/environment-variables).
+
+Relancez ensuite un déploiement. `https://piecespot.com/models/flexglue-mobile.json` doit répondre en JSON et les deux fichiers qu’il déclare doivent répondre en HTTP 200. Lancez une recherche dans l’atelier pour vérifier le parcours complet. `vercel.json` active les en-têtes COOP et COEP sur le site et le cache des noms de fichiers épinglés.
+
+Pour un déploiement ponctuel depuis le poste où les ONNX sont déjà installés, vous pouvez aussi utiliser le déploiement précompilé. [Déploiement Vercel en ligne de commande](https://vercel.com/docs/cli/deploying-from-cli).
+
+```bash
+npx vercel pull --environment=production
+PIECESPOT_BUNDLE_MODELS=1 npx vercel build --prod
+npx vercel deploy --prebuilt --prod
+```
+
+Le nom public est [piecespot.com](https://piecespot.com). Chaque adresse garde ses propres puzzles sur l’appareil. Ouvrez la même adresse pour retrouver les pièces déjà confirmées.
 
 ### Tests
 
@@ -48,7 +81,7 @@ npm run test:e2e
 npm run test:flexglue
 ```
 
-`test:e2e` couvre l’interface avec des réponses FlexGlue simulées sur desktop et mobile émulé. `test:flexglue` lance Chromium avec les ONNX réels. `FLEXGLUE_PERF_GATE=1 npm run test:flexglue` impose moins de 60 s pour chaque pièce, du début de l’import à la fin de l’animation ou à l’affichage de l’abstention.
+`test:e2e` couvre l’interface sur desktop et mobile émulé avec des poses simulées et un chargement réellement interrompu par une réponse HTTP 404. `test:flexglue` lance Chromium avec les ONNX réels. `FLEXGLUE_PERF_GATE=1 npm run test:flexglue` impose moins de 60 s pour chaque pièce, du début de l’import à la fin de l’animation ou à l’affichage de l’abstention. Sur un export autonome, `PIECESPOT_EXPORT_ONLY=1` force le serveur de test à lire les fichiers de recherche dans `out/`.
 
 Sur Pixel 9, l’estimation est d’environ **30 s pour la première pièce et 15 s pour la suivante** sur le même puzzle, avec quatre threads WASM et hors téléchargement initial. [Mesures et méthode d’estimation](docs/validation.md#estimation-sur-pixel-9).
 

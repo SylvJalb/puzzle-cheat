@@ -3,6 +3,7 @@ import type { Placement, Reference } from "./types";
 export type Puzzle = { reference: Reference; placements: Placement[] };
 export class PuzzleChanged extends Error {}
 
+// Keep the deployed database key so the rename still opens puzzles saved on this origin.
 export function createPuzzleStore(name = "puzzle-cheat") {
   async function open(): Promise<IDBDatabase> {
     return await new Promise((resolve, reject) => {
