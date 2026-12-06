@@ -7,6 +7,26 @@ import { makePhoto, makeRepeatedReference, referencePath } from "./photos";
 
 type ObservedPage = Window & { flexglueResults?: SearchResult[]; downloads?: number[] };
 
+async function observeSearch(page: Page) {
+  await page.addInitScript(() => {
+    const results: SearchResult[] = [];
+    const downloads: number[] = [];
+    (window as ObservedPage).flexglueResults = results;
+    (window as ObservedPage).downloads = downloads;
+    window.Worker = class extends Worker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        this.addEventListener("message", ({ data }: MessageEvent<WorkerReply>) => {
+          if (data.event === "result") results.push(data.result);
+          if (data.event === "progress" && data.progress.stage === "download" && data.progress.bytes === data.progress.total) {
+            downloads.push(data.progress.bytes);
+          }
+        });
+      }
+    };
+  });
+}
+
 async function importReference(page: Page, path = referencePath) {
   await expect(page.getByRole("button", { name: "Importer l’image" })).toBeEnabled();
   await page.locator("#reference-input").setInputFiles({ name: "puzzle.jpg", mimeType: "image/jpeg", buffer: await readFile(path) });
@@ -112,23 +132,7 @@ test("l’atelier place deux pièces tournées à des échelles différentes ave
   test.setTimeout(520_000);
   const requests: string[] = [];
   page.on("request", (request) => requests.push(`${request.method()} ${request.url()}`));
-  await page.addInitScript(() => {
-    const results: SearchResult[] = [];
-    (window as ObservedPage).flexglueResults = results;
-    const downloads: number[] = [];
-    (window as ObservedPage).downloads = downloads;
-    window.Worker = class extends Worker {
-      constructor(url: string | URL, options?: WorkerOptions) {
-        super(url, options);
-        this.addEventListener("message", ({ data }: MessageEvent<WorkerReply>) => {
-          if (data.event === "result") results.push(data.result);
-          if (data.event === "progress" && data.progress.stage === "download" && data.progress.bytes === data.progress.total) {
-            downloads.push(data.progress.bytes);
-          }
-        });
-      }
-    };
-  });
+  await observeSearch(page);
   await page.goto(origin);
   await importReference(page);
   const cases = [
@@ -153,6 +157,21 @@ test("l’atelier place deux pièces tournées à des échelles différentes ave
   }
   await expect(page.getByText("2 pièces confirmées", { exact: true })).toBeVisible();
   expect(requests.every((url) => url.startsWith(`GET ${new URL(page.url()).origin}/`) || url.startsWith("GET blob:"))).toBe(true);
+});
+
+test("la recherche ciblée retrouve un petit détail tourné avec les vrais modèles", async ({ workbench: { page, origin } }, info) => {
+  test.setTimeout(270_000);
+  await observeSearch(page);
+  await page.goto(origin);
+  await importReference(page);
+  const expected = { x: 213, y: 161, width: 53, height: 40, angle: -0.41, magnification: 2.9, brightness: 0.84 };
+  const { overlay } = await searchPhoto(page, await makePhoto(page, expected), info, "petit-detail");
+  const report = await page.evaluate(() => (window as ObservedPage).flexglueResults?.[0]);
+  await expect(overlay).toBeVisible();
+  expect(report?.searchedViews).toBeGreaterThan(5);
+  expect(report?.searchedViews).toBeLessThanOrEqual(9);
+  expect(report?.timings.focusMs).toBeGreaterThan(0);
+  console.log("Pose petit détail", JSON.stringify(await checkPose(overlay, 750, 1000, expected)));
 });
 
 test("une pièce provenant d’une autre image laisse le puzzle sans proposition", async ({ workbench: { page, origin } }, info) => {

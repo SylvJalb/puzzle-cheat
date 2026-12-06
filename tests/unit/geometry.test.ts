@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fitCandidates, rankCandidates, type Correspondence } from "../../src/geometry";
+import { confirmPose, fitCandidates, rankCandidates, type Correspondence } from "../../src/geometry";
 import type { Point, Pose } from "../../src/types";
 
 const piece = { width: 100, height: 80 };
+const opaquePiece = { ...piece, data: new Uint8ClampedArray(piece.width * piece.height * 4).fill(255) };
 const reference = { width: 1000, height: 780 };
 const points: Point[] = [
   { x: 16.5, y: 12.5 }, { x: 81.5, y: 30.5 }, { x: 23.5, y: 63.5 },
@@ -59,4 +60,47 @@ test("s’abstient avec des points alignés, dupliqués ou une pose hors de l’
   assert.deepEqual(fitCandidates(Array(10).fill(good[0]), piece, reference), []);
   assert.deepEqual(fitCandidates(matches({ ...pose, x: -40 }), piece, reference), []);
   assert.deepEqual(fitCandidates(good.slice(0, 5), piece, reference), []);
+});
+
+test("une pose ciblée peut être recentrée par des points cohérents, y compris avec des points aberrants", () => {
+  const expected = { x: 700, y: 350, angle: -0.15, scale: 0.6 };
+  const hint = { ...expected, x: 706, y: 348 };
+  const correct = matches(expected).slice(0, 5);
+  const outliers = matches({ ...expected, x: 660, y: 410 });
+  const result = confirmPose(hint, [...outliers, ...correct], opaquePiece, reference);
+  assert.ok(result);
+  assert.equal(result.inliers, correct.length);
+  assert.ok(Math.hypot(result.pose.x - expected.x, result.pose.y - expected.y) < 0.01);
+  assert.equal(result.pose.scale, hint.scale);
+  assert.equal(result.pose.angle, hint.angle);
+});
+
+test("une pose ciblée exige des correspondances distinctes, réparties et proches", () => {
+  const pose = { x: 200, y: 100, angle: -0.2, scale: 0.5 };
+  const aligned = points.map(({ x }) => ({ x, y: 50 }));
+  assert.equal(confirmPose(pose, matches(pose, 0.9, aligned), opaquePiece, reference), null);
+  assert.equal(confirmPose(pose, Array(10).fill(matches(pose)[0]), opaquePiece, reference), null);
+  assert.equal(confirmPose(pose, matches({ ...pose, x: 240 }), opaquePiece, reference), null);
+  assert.equal(confirmPose(pose, matches(pose).slice(0, 4), opaquePiece, reference), null);
+});
+
+test("en bord d’image, les coins transparents ne font pas rejeter une silhouette visible", () => {
+  const cutout = { ...piece, data: new Uint8ClampedArray(piece.width * piece.height * 4) };
+  for (let y = 0; y < piece.height; y++) {
+    for (let x = 0; x < piece.width; x++) {
+      if (Math.abs(x + 0.5 - 50) / 50 + Math.abs(y + 0.5 - 40) / 40 <= 1) {
+        cutout.data[(y * piece.width + x) * 4 + 3] = 255;
+      }
+    }
+  }
+  const source = [
+    { x: 29.5, y: 26.5 }, { x: 70.5, y: 27.5 }, { x: 25.5, y: 45.5 },
+    { x: 70.5, y: 56.5 }, { x: 49.5, y: 63.5 }, { x: 54.5, y: 16.5 },
+  ];
+  const pose = { x: 37, y: 100, angle: Math.PI / 4, scale: 1 };
+  const result = confirmPose(pose, matches(pose, 0.8, source), cutout, reference);
+  assert.equal(result?.inliers, source.length);
+
+  const outside = { ...pose, x: 10 };
+  assert.equal(confirmPose(outside, matches(outside, 0.8, source), cutout, reference), null);
 });
