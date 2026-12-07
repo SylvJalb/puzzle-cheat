@@ -1,10 +1,12 @@
-import type { Candidate, Point, Pose, Raster, Size } from "./types";
+import type { Candidate, Point, Pose, Proposal, Raster, Size } from "./types";
 
 export type Correspondence = { source: Point; target: Point; score: number };
 type Transform = { a: number; b: number; tx: number; ty: number };
 type Extent = { left: number; right: number; top: number; bottom: number };
 type Fit = { candidate: Candidate; inliers: Correspondence[] };
 const minInliers = 6;
+export const broadSupport = 12;
+export const maxProposals = 8;
 
 function project({ a, b, tx, ty }: Transform, { x, y }: Point): Point {
   return { x: a * x - b * y + tx, y: b * x + a * y + ty };
@@ -16,6 +18,11 @@ function poseOf(t: Transform, piece: Size): Pose {
     scale: Math.hypot(t.a, t.b),
     angle: Math.atan2(t.b, t.a),
   };
+}
+
+function transformAt(pose: Pose, piece: Size): Transform {
+  const a = pose.scale * Math.cos(pose.angle), b = pose.scale * Math.sin(pose.angle);
+  return { a, b, tx: pose.x - a * piece.width / 2 + b * piece.height / 2, ty: pose.y - b * piece.width / 2 - a * piece.height / 2 };
 }
 
 function withinReference(t: Transform, piece: Size, reference: Size, mask?: Extent) {
@@ -173,11 +180,13 @@ function bestFit(matches: Correspondence[], piece: Size, reference: Size): Fit |
   return best;
 }
 
-export function rankCandidates(candidates: Candidate[], piece: Size): Candidate[] {
-  const sorted = [...candidates].sort((a, b) => b.quality - a.quality || b.inliers - a.inliers || a.rmse - b.rmse);
-  const selected: Candidate[] = [];
-  for (const candidate of sorted) {
-    if (candidate.quality < sorted[0].quality * 0.60) break;
+function compareFits(a: Candidate, b: Candidate) {
+  return b.quality - a.quality || b.inliers - a.inliers || a.rmse - b.rmse;
+}
+
+function distinctPoses<T extends { pose: Pose }>(ordered: T[], piece: Size, limit: number): T[] {
+  const selected: T[] = [];
+  for (const candidate of ordered) {
     const pose = candidate.pose;
     const duplicate = selected.some(({ pose: other }) => {
       const side = Math.max(piece.width, piece.height) * Math.max(pose.scale, other.scale);
@@ -186,9 +195,36 @@ export function rankCandidates(candidates: Candidate[], piece: Size): Candidate[
         && Math.abs(angle) < Math.PI / 7 && Math.abs(Math.log(pose.scale / other.scale)) < 0.32;
     });
     if (!duplicate) selected.push(candidate);
-    if (selected.length === 3) break;
+    if (selected.length === limit) break;
   }
   return selected;
+}
+
+export function rankCandidates(candidates: Candidate[], piece: Size): Candidate[] {
+  return distinctPoses([...candidates].sort(compareFits), piece, 3);
+}
+
+export function rankProposals(
+  broad: Candidate[], detailed: Candidate[], hints: { pose: Pose; correlation: number }[], piece: Raster, reference: Size,
+): Proposal[] {
+  const geometry = [
+    ...broad.map((fit) => ({ ...fit, uncertain: fit.inliers < broadSupport, source: "geometry" as const })),
+    ...detailed.map((fit) => ({ ...fit, uncertain: false, source: "geometry" as const })),
+  ];
+  const qualityFloor = 0.60 * Math.max(0, ...geometry.filter(({ uncertain }) => !uncertain).map(({ quality }) => quality));
+  for (const fit of geometry) fit.uncertain ||= fit.quality < qualityFloor;
+  geometry.sort((a, b) => Number(a.uncertain) - Number(b.uncertain) || compareFits(a, b));
+
+  const visual = hints.filter(({ pose }) => {
+    const transform = transformAt(pose, piece);
+    const extent = maskExtent(piece, transform);
+    return extent && withinReference(transform, piece, reference, extent);
+  }).sort((a, b) => b.correlation - a.correlation);
+
+  return distinctPoses<Proposal>([
+    ...geometry,
+    ...visual.map((hint) => ({ ...hint, source: "visual" as const, uncertain: true as const })),
+  ], piece, maxProposals);
 }
 
 function sortedMatches(matches: Correspondence[]) {
@@ -201,8 +237,7 @@ function sortedMatches(matches: Correspondence[]) {
 export function confirmPose(pose: Pose, matches: Correspondence[], piece: Raster, reference: Size): Candidate | null {
   const ordered = sortedMatches(matches);
   if (ordered.length < 5) return null;
-  const a = pose.scale * Math.cos(pose.angle), b = pose.scale * Math.sin(pose.angle);
-  const base = { a, b, tx: pose.x - a * piece.width / 2 + b * piece.height / 2, ty: pose.y - b * piece.width / 2 - a * piece.height / 2 };
+  const base = transformAt(pose, piece);
   const extent = maskExtent(piece, base);
   if (!extent || !withinReference(base, piece, reference, extent)) return null;
   const minimum = Math.max(5, Math.ceil(ordered.length * 0.25));

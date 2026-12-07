@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { confirmPose, fitCandidates, rankCandidates, type Correspondence } from "../../src/geometry";
+import { confirmPose, fitCandidates, rankCandidates, rankProposals, type Correspondence } from "../../src/geometry";
 import type { Point, Pose } from "../../src/types";
 
 const piece = { width: 100, height: 80 };
@@ -51,6 +51,23 @@ test("préserve deux poses plausibles et fusionne les estimations de tuiles qui 
   assert.ok(Math.abs(result[0].pose.x - first.x) < 0.01);
   assert.ok(Math.abs(result[1].pose.x - second.x) < 0.01);
   assert.equal(fitCandidates([...matches(first), ...matches(second)], piece, reference).length, 2);
+});
+
+test("classe les poses peu soutenues et les pistes visuelles après la pose vérifiée", () => {
+  const pose = { x: 200, y: 120, angle: -0.75, scale: 0.6 };
+  const best = { pose, inliers: 17, rmse: 1.5, quality: 9 };
+  const sparse = { ...best, pose: { ...pose, x: 340 }, inliers: 8, quality: 6 };
+  const low = { ...best, pose: { ...pose, x: 460 }, quality: 2 };
+  const betterDuplicate = { ...best, pose: { ...pose, x: 204 }, inliers: 11, quality: 10 };
+  const hints = [600, 201, -40].map((x) => ({ pose: { ...pose, x }, correlation: 0.63 }));
+  const ranked = rankProposals([betterDuplicate, low, best, sparse], [], hints, opaquePiece, reference);
+  assert.deepEqual(ranked.map(({ pose, source, uncertain }) => [pose.x, source, uncertain]), [
+    [200, "geometry", false], [340, "geometry", true], [460, "geometry", true], [600, "visual", true],
+  ]);
+  assert.equal(rankProposals(
+    Array.from({ length: 10 }, (_, index) => ({ ...low, pose: { ...pose, x: 100 + index * 80 } })),
+    [], [], opaquePiece, reference,
+  ).length, 8);
 });
 
 test("s’abstient avec des points alignés, dupliqués ou une pose hors de l’image", () => {

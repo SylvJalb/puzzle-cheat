@@ -42,7 +42,10 @@ export function createPuzzleStore(name = "puzzle-cheat") {
     }
   }
 
-  function write(expectedId: string | null, update: (puzzle: IDBObjectStore, pieces: IDBObjectStore) => void) {
+  function write(
+    expectedId: string | null,
+    update: (puzzle: IDBObjectStore, pieces: IDBObjectStore, abort: (error: unknown) => void) => void,
+  ) {
     return transaction("readwrite", (txn, abort) => {
       const puzzle = txn.objectStore("puzzle");
       const request = puzzle.get("active");
@@ -53,7 +56,7 @@ export function createPuzzleStore(name = "puzzle-cheat") {
           return;
         }
         try {
-          update(puzzle, txn.objectStore("pieces"));
+          update(puzzle, txn.objectStore("pieces"), abort);
         } catch (error) {
           abort(error);
         }
@@ -75,5 +78,17 @@ export function createPuzzleStore(name = "puzzle-cheat") {
     confirm: (referenceId: string, placement: Placement) => write(referenceId, (_puzzle, pieces) => {
       pieces.add(placement);
     }),
+    revise: (referenceId: string, id: string, { pose, proposals }: Pick<Placement, "pose" | "proposals">) =>
+      write(referenceId, (_puzzle, pieces, abort) => {
+        const request = pieces.get(id);
+        request.onsuccess = () => {
+          const previous: Placement | undefined = request.result;
+          if (!previous) {
+            abort(new PuzzleChanged("La pièce a changé dans un autre onglet."));
+            return;
+          }
+          pieces.put({ ...previous, pose, ...(proposals === undefined ? {} : { proposals }) });
+        };
+      }),
   };
 }

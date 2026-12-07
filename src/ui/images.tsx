@@ -1,7 +1,14 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, type CSSProperties, type RefObject } from "react";
-import type { Photo, Placement, Pose, Reference } from "../types";
+import {
+  useEffect, useLayoutEffect, useRef, type CSSProperties, type KeyboardEvent, type PointerEvent, type RefObject,
+} from "react";
+import type { Photo, Placement, Point, Pose, Reference } from "../types";
+
+type GestureKind = "move" | "rotate" | "scale";
+type Gesture = { pointerId: number; pieceId: string; kind: GestureKind; origin: Point; pose?: Pose };
+type ActivePiece = { id: string; cutout: Photo; pose: Pose; proposed: boolean; animate: boolean };
+type NumberedPlacement = { piece: Placement; number: number };
 
 type ImageProps = {
   photo: Photo;
@@ -34,11 +41,17 @@ function poseStyle(reference: Reference, cutout: Photo, pose: Pose): CSSProperti
   };
 }
 
-function CandidateImage({ reference, cutout, pose, frameRef, previewRef }: {
-  reference: Reference; cutout: Photo; pose: Pose;
-  frameRef: RefObject<HTMLDivElement | null>; previewRef: RefObject<HTMLImageElement | null>;
+function EditablePiece({ reference, active, frameRef, previewRef, disabled, startGesture, onPose }: {
+  reference: Reference;
+  active: ActivePiece;
+  frameRef: RefObject<HTMLDivElement | null>;
+  previewRef: RefObject<HTMLImageElement | null>;
+  disabled: boolean;
+  startGesture: (event: PointerEvent<HTMLElement>, kind: GestureKind) => void;
+  onPose: (pose: Pose) => void;
 }) {
-  const overlayRef = useRef<HTMLImageElement>(null);
+  const { cutout, pose, proposed, animate } = active;
+  const overlayRef = useRef<HTMLDivElement>(null);
   const previous = useRef<Pose | null>(null);
   useLayoutEffect(() => {
     const from = previous.current;
@@ -46,14 +59,14 @@ function CandidateImage({ reference, cutout, pose, frameRef, previewRef }: {
     const overlay = overlayRef.current;
     const frame = frameRef.current?.getBoundingClientRect();
     const preview = previewRef.current?.getBoundingClientRect();
-    if (!overlay || !frame || !preview || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!animate || !overlay || !frame || (!from && !preview) || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const unit = frame.width / reference.width;
     const targetX = frame.left + pose.x * unit;
     const targetY = frame.top + pose.y * unit;
     const targetWidth = cutout.width * pose.scale * unit;
-    const startX = from ? frame.left + from.x * unit : preview.left + preview.width / 2;
-    const startY = from ? frame.top + from.y * unit : preview.top + preview.height / 2;
-    const startWidth = from ? cutout.width * from.scale * unit : preview.width;
+    const startX = from ? frame.left + from.x * unit : preview!.left + preview!.width / 2;
+    const startY = from ? frame.top + from.y * unit : preview!.top + preview!.height / 2;
+    const startWidth = from ? cutout.width * from.scale * unit : preview!.width;
     const delta = (from?.angle ?? 0) - pose.angle;
     const startAngle = pose.angle + Math.atan2(Math.sin(delta), Math.cos(delta));
     if (targetWidth < 1 || startWidth < 1) return;
@@ -62,22 +75,107 @@ function CandidateImage({ reference, cutout, pose, frameRef, previewRef }: {
       { transform: `translate(-50%, -50%) rotate(${pose.angle}rad)` },
     ], { duration: from ? 390 : 620, easing: "cubic-bezier(.22,.74,.23,1)" });
     return () => animation.cancel();
-  }, [cutout.width, frameRef, pose, previewRef, reference.width]);
+  }, [animate, cutout.width, frameRef, pose, previewRef, reference.width]);
 
-  return <BlobImage photo={cutout} alt="Emplacement proposé" imageRef={overlayRef}
-    className="piece-overlay proposed" style={poseStyle(reference, cutout, pose)} />;
+  function nudge(event: KeyboardEvent<HTMLDivElement>) {
+    if (disabled || event.target !== event.currentTarget) return;
+    const distance = event.shiftKey ? 10 : 1;
+    let { x, y } = pose;
+    switch (event.key) {
+      case "ArrowLeft": x -= distance; break;
+      case "ArrowRight": x += distance; break;
+      case "ArrowUp": y -= distance; break;
+      case "ArrowDown": y += distance; break;
+      default: return;
+    }
+    event.preventDefault();
+    onPose({ ...pose, x, y });
+  }
+
+  function grab(event: PointerEvent<HTMLElement>, kind: GestureKind) {
+    overlayRef.current?.getAnimations().forEach((animation) => animation.cancel());
+    startGesture(event, kind);
+  }
+
+  return <div ref={overlayRef} className="piece-overlay editable" style={poseStyle(reference, cutout, pose)}
+    data-editable={!disabled} role="group" aria-label="Déplacer la pièce" aria-describedby="pose-tip" tabIndex={disabled ? -1 : 0}
+    onPointerDown={(event) => grab(event, "move")} onKeyDown={nudge}>
+    <BlobImage photo={cutout} alt={proposed ? "Emplacement proposé" : "Pièce en cours de placement"} />
+    {!disabled && <>
+      <button className="pose-handle rotate-handle" type="button" aria-label="Tourner la pièce" title="Tourner la pièce" tabIndex={-1}
+        onPointerDown={(event) => grab(event, "rotate")}>↻</button>
+      <button className="pose-handle resize-handle" type="button" aria-label="Redimensionner la pièce" title="Redimensionner la pièce" tabIndex={-1}
+        onPointerDown={(event) => grab(event, "scale")}>↘</button>
+    </>}
+  </div>;
 }
 
-export function ReferenceImage({ reference, placements, active, previewRef }: {
-  reference: Reference; placements: Placement[]; active?: { cutout: Photo; pose: Pose };
+export function ReferenceImage({ reference, placements, active, previewRef, disabled, onSelect, onPose }: {
+  reference: Reference;
+  placements: NumberedPlacement[];
+  active: ActivePiece | undefined;
   previewRef: RefObject<HTMLImageElement | null>;
+  disabled: boolean;
+  onSelect: (id: string) => void;
+  onPose: (pose: Pose) => void;
 }) {
   const frame = useRef<HTMLDivElement>(null);
-  return <div ref={frame} className="reference-image" style={{ "--ratio": reference.width / reference.height } as CSSProperties}>
+  const gesture = useRef<Gesture | null>(null);
+
+  function imagePoint(event: PointerEvent<HTMLElement>, rectangle: DOMRect): Point {
+    return {
+      x: (event.clientX - rectangle.left) * reference.width / rectangle.width,
+      y: (event.clientY - rectangle.top) * reference.height / rectangle.height,
+    };
+  }
+
+  function startGesture(event: PointerEvent<HTMLElement>, kind: GestureKind) {
+    const element = frame.current;
+    if (!active || disabled || !element || gesture.current || !event.isPrimary || event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.focus({ preventScroll: true });
+    gesture.current = {
+      pointerId: event.pointerId, pieceId: active.id, kind,
+      origin: imagePoint(event, element.getBoundingClientRect()),
+    };
+    element.setPointerCapture(event.pointerId);
+  }
+
+  function moveGesture(event: PointerEvent<HTMLDivElement>) {
+    const current = gesture.current;
+    if (disabled || !active || !current || current.pointerId !== event.pointerId || current.pieceId !== active.id) return;
+    // Pointer down can blur a pose field. Start from its committed value on the first move.
+    const pose = current.pose ??= active.pose;
+    const { origin, kind } = current;
+    const point = imagePoint(event, event.currentTarget.getBoundingClientRect());
+    if (kind === "move") {
+      onPose({ ...pose, x: pose.x + point.x - origin.x, y: pose.y + point.y - origin.y });
+      return;
+    }
+    const dx = point.x - pose.x, dy = point.y - pose.y;
+    const startX = origin.x - pose.x, startY = origin.y - pose.y;
+    if (kind === "rotate") {
+      onPose({ ...pose, angle: pose.angle + Math.atan2(dy, dx) - Math.atan2(startY, startX) });
+      return;
+    }
+    onPose({ ...pose, scale: pose.scale * Math.hypot(dx, dy) / Math.max(1, Math.hypot(startX, startY)) });
+  }
+
+  function endGesture(event: PointerEvent<HTMLDivElement>) {
+    if (gesture.current?.pointerId === event.pointerId) gesture.current = null;
+  }
+
+  return <div ref={frame} className="reference-image" style={{ "--ratio": reference.width / reference.height } as CSSProperties}
+    onPointerMove={moveGesture} onPointerUp={endGesture} onPointerCancel={endGesture} onLostPointerCapture={endGesture}>
     <BlobImage photo={reference} alt="Image de référence du puzzle" className="reference-photo" />
-    {placements.map((piece) => <BlobImage key={piece.id} photo={piece} alt="Pièce confirmée"
-      className="piece-overlay confirmed" style={poseStyle(reference, piece, piece.pose)} />)}
-    {active && <CandidateImage reference={reference} cutout={active.cutout} pose={active.pose}
-      frameRef={frame} previewRef={previewRef} />}
+    {placements.filter(({ piece }) => piece.id !== active?.id).map(({ piece, number }) =>
+      <button key={piece.id} type="button" aria-label={`Modifier la pièce ${number} sur le puzzle`}
+        className="piece-overlay confirmed" style={poseStyle(reference, piece, piece.pose)}
+        disabled={disabled} onClick={() => onSelect(piece.id)}>
+        <BlobImage photo={piece} alt="Pièce confirmée" />
+      </button>)}
+    {active && <EditablePiece key={active.id} reference={reference} active={active} disabled={disabled}
+      frameRef={frame} previewRef={previewRef} startGesture={startGesture} onPose={onPose} />}
   </div>;
 }

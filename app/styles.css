@@ -45,6 +45,7 @@ h2 { font-size: clamp(1.7rem, 2.45vw, 2.25rem); }
   background-size: 30px 30px;
   background-position: center;
 }
+.board[data-filled="true"] { overflow: clip; }
 .board-empty { display: grid; place-items: center; gap: 1.15rem; color: var(--muted); font-size: .9rem; }
 .board-empty::before { position: absolute; inset: 16px; border: 1px dashed #b6b7a9; content: ""; pointer-events: none; }
 .image-mark { display: block; width: 70px; height: 56px; border: 1px solid #7d8b7c; position: relative; overflow: hidden; background: var(--mat); }
@@ -53,9 +54,31 @@ h2 { font-size: clamp(1.7rem, 2.45vw, 2.25rem); }
 .image-mark i { display: block; position: absolute; left: 17px; top: 11px; height: 9px; width: 9px; border-radius: 50%; border: 1px solid #7d8b7c; }
 .reference-image { position: relative; width: min(100%, calc(var(--ratio) * min(64vh, 735px))); aspect-ratio: var(--ratio); }
 .reference-photo { display: block; width: 100%; height: auto; box-shadow: 0 0 0 1px #34382a32, 0 6px 16px #262b241b; }
-.piece-overlay { position: absolute; display: block; height: auto; pointer-events: none; transform-origin: center; }
-.piece-overlay.confirmed { filter: drop-shadow(0 0 1px #fff) drop-shadow(0 1px 2px #14271edb); }
-.piece-overlay.proposed { z-index: 2; filter: drop-shadow(1px 0 0 #fff8df) drop-shadow(-1px 0 0 #fff8df) drop-shadow(0 2px 3px #24170ecf); }
+.piece-overlay { position: absolute; display: block; padding: 0; border: 0; background: none; transform-origin: center; }
+.piece-overlay img { display: block; width: 100%; height: auto; pointer-events: none; user-select: none; }
+.piece-overlay.confirmed { cursor: pointer; touch-action: manipulation; }
+.piece-overlay.confirmed:disabled { cursor: default; opacity: 1; pointer-events: none; }
+.piece-overlay.confirmed img { filter: drop-shadow(0 0 1px #fff) drop-shadow(0 1px 2px #14271edb); }
+.piece-overlay.editable { z-index: 2; }
+.piece-overlay.editable img { filter: drop-shadow(1px 0 0 #fff8df) drop-shadow(-1px 0 0 #fff8df) drop-shadow(0 2px 3px #24170ecf); }
+.piece-overlay.editable[data-editable="true"] { cursor: grab; touch-action: none; }
+.piece-overlay.editable[data-editable="true"]:active { cursor: grabbing; }
+.piece-overlay.editable[data-editable="true"]::before {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; transform: translate(-50%, -50%);
+}
+.piece-overlay.editable:focus-visible { outline: 2px solid #fff8df; outline-offset: 3px; }
+.pose-handle {
+  position: absolute; isolation: isolate; display: grid; place-items: center; width: 44px; height: 44px;
+  padding: 0; border: 0; background: none; color: var(--ink); font-size: 1.08rem; line-height: 1;
+  cursor: grab; touch-action: none; user-select: none;
+}
+.pose-handle::before {
+  content: ""; position: absolute; z-index: -1; inset: 8px; border: 1px solid var(--green); border-radius: 50%;
+  background: #fffcf1; box-shadow: 0 1px 4px #17291d55;
+}
+.pose-handle:hover::before, .pose-handle:active::before { background: #e8ebe1; }
+.rotate-handle { left: 50%; bottom: max(calc(100% - 5px), calc(50% + 23px)); transform: translateX(-50%); }
+.resize-handle { left: max(calc(100% - 8px), calc(50% + 22px)); top: max(calc(100% - 8px), calc(50% + 22px)); }
 
 .guide { padding: .35rem 0 0; align-self: start; display: grid; gap: 1rem; }
 .guide > p:not(.privacy, .notice), dialog p { color: var(--muted); max-width: 34ch; }
@@ -84,7 +107,32 @@ figcaption { font-size: .78rem; color: var(--muted); margin-top: .32rem; }
 .connection-note, .progress p, .pose-controls p { font-size: .87rem; }
 .progress { display: grid; gap: .45rem; }
 progress { width: 100%; height: .55rem; accent-color: var(--green); }
-.pose-controls { display: grid; gap: .65rem; }
+.pose-controls { display: grid; gap: .65rem; padding: .8rem 1rem; border: 1px solid var(--line); border-top: 0; }
+.proposal-controls, .pose-adjustments { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .65rem; }
+.proposal-controls { border-bottom: 1px solid var(--line); padding-bottom: .65rem; }
+.proposal-controls p { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem .65rem; font-weight: 570; }
+.uncertainty { background: #efe7db; color: #704125; padding: .16rem .45rem; border-radius: 2px; font-size: .76rem; }
+.pose-adjustments { align-items: end; }
+.pose-fields { display: flex; gap: .6rem; }
+.pose-number { display: grid; gap: .2rem; color: var(--muted); font-size: .76rem; }
+.pose-number input {
+  width: 5.1rem; height: 44px; padding: .35rem .65rem; border: 1px solid #aeb8a9; border-radius: 2px;
+  background: #fffcf1; color: var(--ink); font: inherit; font-size: 1rem; font-variant-numeric: tabular-nums;
+}
+.pose-number input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pose-returns { display: flex; flex-wrap: wrap; column-gap: 1rem; }
+.pose-returns:empty { display: none; }
+.pose-tip, .saved-notice { font-size: .85rem; }
+.piece-history { display: grid; gap: .5rem; border-top: 1px solid var(--line); padding-top: .8rem; }
+.piece-history h3 { margin: 0; font: 400 1.24rem/1.2 var(--serif); }
+.piece-history ul { display: grid; gap: .42rem; max-height: 18rem; overflow: auto; list-style: none; margin: 0; padding: 3px; }
+.history-piece {
+  display: flex; align-items: center; gap: .65rem; text-align: left; width: 100%; min-height: 48px; padding: .25rem .4rem;
+  border: 1px solid var(--line); border-radius: 2px; background: none; color: var(--ink); cursor: pointer; font-size: .85rem;
+}
+.history-piece:hover:enabled, .history-piece[aria-pressed="true"] { background: #e8ebe1; border-color: #839986; }
+.history-thumb { display: grid; place-items: center; width: 40px; height: 36px; background: var(--mat); }
+.history-thumb img { display: block; width: auto; height: auto; max-width: 32px; max-height: 30px; }
 .notice { background: #efe7db; border-left: 2px solid #a96643; padding: .72rem .8rem; color: #513724; font-size: .85rem; }
 .notice p { margin-top: .24rem; }
 dialog { padding: 1.65rem; width: min(calc(100vw - 2rem), 410px); border: 1px solid var(--line); box-shadow: 0 12px 45px #192a2133; color: var(--ink); background: var(--paper); }
@@ -108,6 +156,8 @@ dialog form { display: grid; gap: 1rem; }
   .guide { padding-top: 0; }
   .sample { height: min(28vw, 138px); }
   .guide > p:not(.privacy, .notice) { max-width: 46ch; }
+  .pose-controls { padding: .65rem; }
+  .pose-number input { width: 4.5rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

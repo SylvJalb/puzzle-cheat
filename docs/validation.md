@@ -1,10 +1,14 @@
 # Validation de la refonte web
 
+## Placement et historique
+
+Les essais d’interface simulent les réponses du worker et utilisent le vrai détourage et IndexedDB. Ils couvrent le glisser-déposer, la rotation et le redimensionnement à la souris et au toucher émulé. Ils vérifient aussi la reprise des brouillons et des propositions, le réenregistrement sans doublon et le rechargement. [Ajustement sur ordinateur](images/pose-ajustement-desktop.webp) · [Proposition incertaine sur mobile](images/pose-propositions-mobile.webp).
+
 ## Recherche ciblée des petits détails
 
-Le balayage des vues générales conserve les poses soutenues par assez de correspondances. À défaut, le worker cherche des zones à agrandir sur une copie de la référence de 320 px de côté long au maximum. Il compare les couleurs et la luminosité du motif détouré à huit échelles et 24 orientations. Pour chaque échelle, il moyenne la référence sur des zones comparables à celles de la pièce et affine ensuite les emplacements sur l’image plus nette. Une partie du budget d’affinage est réservée à chaque échelle.
+Le worker conserve jusqu’à huit poses distinctes et affiche les pistes les moins soutenues avec la mention « Très incertain ». Pour compléter les vues générales, il cherche des ressemblances sur une copie de la référence de 320 px de côté long au maximum. Il compare les couleurs et la luminosité du motif détouré à huit échelles et 24 orientations. Pour chaque échelle, il moyenne la référence sur des zones comparables à celles de la pièce et affine ensuite les emplacements sur l’image plus nette. Une partie du budget d’affinage est réservée à chaque échelle.
 
-Le worker passe au plus trois vues rapprochées issues de ce balayage et, si elle diffère, la meilleure vue trouvée par un balayage sans lissage. Les modèles FlexGlue déjà chargés vérifient chaque proposition à partir de correspondances réparties sur le motif. Près d’un bord, la vérification mesure l’encombrement de la silhouette visible. Il y a au plus neuf comparaisons par tentative, balayage général compris. L’export réutilise le profil de 69 275 267 octets.
+Quand aucune pose générale n’atteint douze correspondances, FlexGlue vérifie au plus trois vues rapprochées issues de ce balayage et, si elle diffère, la meilleure vue trouvée par un balayage sans lissage. Près d’un bord, la vérification mesure l’encombrement de la silhouette visible. Il y a au plus neuf comparaisons par tentative, balayage général compris. L’export réutilise le profil de 69 275 267 octets.
 
 Sur la paire privée du skate, le build en production au début de la correction (`deef9f9`) s’est abstenu après 25,3 s. Avec la présélection généralisée, Chromium 156 sur le Dell XPS 13 (`i7-8550U`, quatre threads WASM) place toujours la pièce sur la roue avant. Sept correspondances soutiennent la pose. Le parcours en affichage desktop a pris 46,9 s du clic à la fin de l’animation, dont 1,5 s de présélection. En desktop et en émulation Pixel 7 sur ce même ordinateur, le test confirme la pose, recharge la page et retrouve la pièce. Le navigateur a uniquement effectué des lectures en boucle locale.
 
@@ -26,9 +30,11 @@ Les mêmes scènes publiques et les mêmes fichiers de test sont utilisés pour 
 | Worker testé avec les vrais modèles dans Chromium | Pièces correctement placées | Pièces attendues sans proposition | Pièces mal placées | Abstentions attendues |
 | --- | ---: | ---: | ---: | ---: |
 | Production avant correction (`deef9f9`) | 2/9 | 6/9 | 1/9 | 3/3 |
-| Recherche généralisée | 9/9 | 0/9 | 0/9 | 3/3 |
+| Recherche généralisée (`8865a2e`) | 9/9 | 0/9 | 0/9 | 3/3 |
 
 Le worker en production proposait une pose erronée sur le détail turquoise de 38 px avec 10 correspondances dans les vues générales. La vérification locale retrouve la pose attendue avec 99 correspondances. La pièce de pierre près du bord est retrouvée avec 89 correspondances une fois son masque pris en compte. La première version du correctif (`564a7b3`) s’abstenait encore sur l’enseigne de 48 px, retrouvée avec la présélection généralisée.
+
+Avec la liste élargie, Chromium 156 et le moteur WASM retrouvent les neuf poses attendues au premier rang. Huit de ces neuf recherches donnent trois ou quatre propositions. La pierre en bord d’image n’a qu’une pose. Dans les trois cas sans pose attendue, toutes les pistes portent la mention « Très incertain ». La troisième occurrence du motif répété, qui s’ajoute aux deux poses vérifiées, porte aussi cette mention. Du clic au résultat affiché, les recherches du corpus ont pris de 15,2 à 49,5 s sur le portable, dont 0,9 à 1,9 s pour la comparaison visuelle.
 
 ```bash
 PIECESPOT_BUNDLE_MODELS=1 npm run build
@@ -160,8 +166,8 @@ PORT=4183 FLEXGLUE_PERF_GATE=1 PLAYWRIGHT_BROWSERS_PATH=.qa/browsers \
 ## Reproduire les vérifications
 
 - La préparation des poids, les versions Python et la commande hors ligne `scripts/quantize-mobile.py` sont dans le [guide d’installation](installation.md#préparer-flexglue). `npm run models:browser -- --verify` contrôle aussi les variantes Brotli. `npm run models -- --verify --samples` vérifie les ONNX officiels et les images Berlin si ces fichiers ont été installés.
-- `npm run build`, `npm run typecheck`, `npm run lint` et `TSX_DISABLE_CACHE=1 npm test` couvrent l’export statique, les types, le lint et 24 tests unitaires. Les tests de lecture des modèles exercent un corps compressé décodé, un fichier tronqué, un dépassement et une empreinte erronée de même taille.
-- `npm run test:e2e` vérifie huit parcours de l’interface avec worker simulé, sur desktop 1440 × 1000 et mobile émulé Pixel 7. Les captures sont sous `test-results/workbench-*/`. Les tests couvrent notamment le masque, les hypothèses, l’acceptation, IndexedDB, le rechargement, le remplacement et l’absence d’upload.
+- `npm run build`, `npm run typecheck`, `npm run lint` et `TSX_DISABLE_CACHE=1 npm test` couvrent l’export statique, les types, le lint et 26 tests unitaires. Les tests de lecture des modèles exercent un corps compressé décodé, un fichier tronqué, un dépassement et une empreinte erronée de même taille.
+- `npm run test:e2e` vérifie dix parcours de l’interface avec worker simulé, sur desktop 1440 × 1000 et mobile émulé Pixel 7. Les captures sont sous `test-results/workbench-*/`. Les tests couvrent notamment les pistes incertaines, les gestes au pointeur, les réglages au clavier, la reprise des brouillons et des poses enregistrées, IndexedDB et l’absence d’upload.
 - `npm run test:flexglue` lance les six tests réels, dont la vérification d’un petit détail et le contrôle sur motifs répétés. Le fichier `.qa/flexglue-results.json` contient les résultats et les pièces jointes de mesure. Les captures des deux poses sont sous `.qa/flexglue-results/`. Sur cette machine le cache Chromium se sélectionne avec `PLAYWRIGHT_BROWSERS_PATH=.qa/browsers`.
 - `FLEXGLUE_VARIANT=reference256 npm run test:flexglue -- -g Berlin` compare les anciens fichiers `*_web256.onnx` conservés du commit `f722d58`. `FLEXGLUE_VARIANT=official` sélectionne les FP32 v0.1. `FLEXGLUE_BACKEND=webgpu` concerne la sonde Berlin.
 - `npm run test:android` exécute les mêmes assertions dans Chrome sur un Android physique. ADB ouvre deux tunnels temporaires, l’un vers Chrome, l’autre vers le site local. Chaque essai dispose de sa propre origine et de son onglet. Le test relève le modèle, la version de Chrome et l’isolation de l’origine. Il exige un Android physique et contrôle chaque durée contre 60 000 ms. Les résultats des trois passages figurent dans `.qa/android-results.json`. Si plusieurs appareils sont branchés, `ANDROID_SERIAL` sélectionne celui à tester. [Débogage USB dans Chrome](https://developer.chrome.com/docs/devtools/remote-debugging/).

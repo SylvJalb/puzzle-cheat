@@ -1,6 +1,6 @@
-import { confirmPose, fitCandidates, rankCandidates } from "../geometry";
+import { broadSupport, confirmPose, fitCandidates, maxProposals, rankProposals } from "../geometry";
 import type { Candidate, Photo, Point, Raster, Rect } from "../types";
-import { focusHints } from "./focus";
+import { focusHints, type FocusHint } from "./focus";
 import { focusedPiece, focusedReference, type PieceFrame } from "./focus-view";
 import { browserModels, MissingModel } from "./models";
 import type { Progress, SearchRequest, SearchResult, WorkerReply } from "./protocol";
@@ -43,13 +43,10 @@ async function describeReference(engine: FlexGlueRuntime, raster: Raster, region
 
 async function searchDetails(
   engine: FlexGlueRuntime, raster: Raster, cutout: Raster, piece: PieceFrame, points: Point[],
-  timings: SearchResult["timings"],
+  hints: FocusHint[], timings: SearchResult["timings"],
 ) {
-  const start = performance.now();
-  const hints = focusHints(raster, cutout);
-  timings.focusMs = Math.round(performance.now() - start);
   const candidates: Candidate[] = [];
-  if (!hints.length) return { candidates, searched: 0 };
+  if (!hints.length) return candidates;
 
   const queryStart = performance.now();
   const detail = focusedPiece(piece, points);
@@ -82,7 +79,7 @@ async function searchDetails(
   } finally {
     query.tensor.dispose();
   }
-  return { candidates, searched: hints.length };
+  return candidates;
 }
 
 async function search({ id, reference: photo, cutout }: SearchRequest) {
@@ -127,7 +124,7 @@ async function search({ id, reference: photo, cutout }: SearchRequest) {
   const piece = pieceView(cutoutRaster);
   const points = texturePoints(piece.image, 16, true);
   const regions = referenceRegions(photo);
-  const candidates: Candidate[] = [];
+  const broad: Candidate[] = [];
   let searchedViews = 0;
 
   if (points.length >= 6) {
@@ -149,24 +146,28 @@ async function search({ id, reference: photo, cutout }: SearchRequest) {
           target: { x: target.x + region.x, y: target.y + region.y },
           score,
         }));
-        // A broad view tries many possible placements. Leave sparse support to the
-        // detail pass, which can check a smaller region against the printed colours.
-        candidates.push(...fitCandidates(mapped, cutout, photo).filter(({ inliers }) => inliers >= 12));
+        broad.push(...fitCandidates(mapped, cutout, photo));
         searchedViews++;
       }
     } finally {
       query.tensor.dispose();
     }
-    if (candidates.length === 0) {
-      report({ stage: "detail" });
-      const detailed = await searchDetails(runtime, reference, cutoutRaster, piece, points, timings);
-      candidates.push(...detailed.candidates);
-      searchedViews += detailed.searched;
-    }
+  }
+
+  let candidates = rankProposals(broad, [], [], cutoutRaster, photo);
+  const verifyDetails = points.length >= 6 && !broad.some(({ inliers }) => inliers >= broadSupport);
+  if (candidates.length < maxProposals || verifyDetails) {
+    report({ stage: "detail" });
+    const focusStart = performance.now();
+    const hints = focusHints(reference, cutoutRaster);
+    timings.focusMs = Math.round(performance.now() - focusStart);
+    const detailed = verifyDetails ? await searchDetails(runtime, reference, cutoutRaster, piece, points, hints, timings) : [];
+    if (verifyDetails) searchedViews += hints.length;
+    candidates = rankProposals(broad, detailed, hints, cutoutRaster, photo);
   }
   scope.postMessage({
     id, event: "result", result: {
-      candidates: rankCandidates(candidates, cutout),
+      candidates,
       elapsedMs: Math.round(performance.now() - start),
       timings,
       cachedViews,
