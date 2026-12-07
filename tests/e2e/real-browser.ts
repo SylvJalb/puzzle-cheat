@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { test as base, type Page } from "@playwright/test";
+import { localeCookieName } from "../../src/i18n/locale";
 
 type Workbench = { page: Page; origin: string };
 
@@ -14,7 +15,7 @@ export const test = base.extend<{ workbench: Workbench }>({
     if (info.project.name !== "android-usb") {
       const browser = await playwright.chromium.launch({ channel: "chromium", ...info.project.use.launchOptions });
       try {
-        const page = await browser.newPage({ viewport: info.project.use.viewport });
+        const page = await browser.newPage({ viewport: info.project.use.viewport, locale: info.project.use.locale });
         await runTest({ page, origin: baseURL });
       } finally {
         await browser.close();
@@ -52,6 +53,14 @@ export const test = base.extend<{ workbench: Workbench }>({
             await page.goto(`${origin}/404.html`);
             ownsDatabase = await page.evaluate(async () => !(await indexedDB.databases()).some((db) => db.name === "puzzle-cheat"));
             if (!ownsDatabase) throw new Error("Cette origine contient déjà un puzzle. Relancez le test sur un port libre.");
+            // Cookies on the physical browser are shared across localhost ports.
+            await page.addInitScript((name) => {
+              const cookie = Object.getOwnPropertyDescriptor(Document.prototype, "cookie")!;
+              Object.defineProperty(document, "cookie", {
+                get: () => `${name}=fr; ${cookie.get!.call(document)}`,
+                set: (value: string) => cookie.set!.call(document, value),
+              });
+            }, localeCookieName);
             const environment = await page.evaluate(() => ({
               userAgent: navigator.userAgent, cores: navigator.hardwareConcurrency, isolated: crossOriginIsolated,
             }));

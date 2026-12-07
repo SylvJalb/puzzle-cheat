@@ -138,6 +138,15 @@ progress { width: 100%; height: .55rem; accent-color: var(--green); }
 dialog { padding: 1.65rem; width: min(calc(100vw - 2rem), 410px); border: 1px solid var(--line); box-shadow: 0 12px 45px #192a2133; color: var(--ink); background: var(--paper); }
 dialog::backdrop { background: #24352e63; }
 dialog form { display: grid; gap: 1rem; }
+.language-select {
+  position: fixed; z-index: 3;
+  right: max(.875rem, env(safe-area-inset-right)); bottom: max(.875rem, env(safe-area-inset-bottom));
+  min-height: 44px; padding: .3rem .6rem; border: 1px solid #aeb8a9; border-radius: 999px;
+  background: var(--paper); color: var(--ink); font: 570 .8rem/1.2 var(--sans);
+  box-shadow: 0 2px 6px #22352d1a; cursor: pointer;
+}
+.language-select:hover { background: #e8ebe1; }
+.language-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 
 @media (max-width: 860px) {
   .masthead, .workbench { width: calc(100% - 2.5rem); }
@@ -148,7 +157,7 @@ dialog form { display: grid; gap: 1rem; }
 @media (max-width: 680px) {
   .masthead, .workbench { width: calc(100% - 2rem); }
   .masthead { min-height: 59px; }
-  .workbench { grid-template-columns: minmax(0, 1fr); gap: 1.45rem; padding-top: 1.35rem; padding-bottom: 1.65rem; }
+  .workbench { grid-template-columns: minmax(0, 1fr); gap: 1.45rem; padding-top: 1.35rem; padding-bottom: calc(3.75rem + env(safe-area-inset-bottom)); }
   .reference-heading { margin-bottom: .65rem; }
   .board { min-height: clamp(230px, 58vw, 330px); padding: .65rem; background-size: 23px 23px; }
   .board-empty::before { inset: 10px; }

@@ -2,10 +2,11 @@
 
 import { useState } from "react";
 import type { Pose } from "../types";
+import { useLocale } from "./locale-provider";
 
 function PoseNumber({ label, value, disabled, onChange }: {
   label: string;
-  value: number;
+  value: string;
   disabled: boolean;
   onChange: (value: number) => void;
 }) {
@@ -22,7 +23,7 @@ function PoseNumber({ label, value, disabled, onChange }: {
   return <label className="pose-number">
     {label}
     <input type="text" inputMode="decimal" disabled={disabled}
-      value={entry ?? String(Number(value.toFixed(2)))}
+      value={entry ?? value}
       onChange={(event) => setEntry(event.currentTarget.value)}
       onBlur={commit}
       onKeyDown={(event) => {
@@ -35,10 +36,11 @@ function PoseNumber({ label, value, disabled, onChange }: {
 export function PoseFields({ pose, disabled, onPose }: {
   pose: Pose; disabled: boolean; onPose: (pose: Pose) => void;
 }) {
+  const { messages: { pose: labels }, numbers } = useLocale();
   return <div className="pose-fields">
-    <PoseNumber label="Angle (°)" value={(pose.angle * 180 / Math.PI + 360) % 360} disabled={disabled}
+    <PoseNumber label={labels.angle} value={numbers.format((pose.angle * 180 / Math.PI + 360) % 360)} disabled={disabled}
       onChange={(angle) => onPose({ ...pose, angle: (angle % 360) * Math.PI / 180 })} />
-    <PoseNumber label="Taille (%)" value={100 * pose.scale} disabled={disabled}
+    <PoseNumber label={labels.size} value={numbers.format(100 * pose.scale)} disabled={disabled}
       onChange={(scale) => onPose({ ...pose, scale: scale / 100 })} />
   </div>;
 }

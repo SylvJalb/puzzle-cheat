@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { localeCookieName } from "../../src/i18n/locale";
 import type { Point, Proposal } from "../../src/types";
 import { makePhoto, referencePath } from "./photos";
 
@@ -167,7 +168,7 @@ test("ajuste la pose, reprend les brouillons et réenregistre une pièce sans do
   expect((await renderedPose(active)).x).toBeCloseTo(moved.x - 100 * 10 / 750, 3);
   const angle = page.getByRole("textbox", { name: "Angle (°)" });
   const size = page.getByRole("textbox", { name: "Taille (%)" });
-  for (const [field, input, committed] of [[angle, "241,25", "241.25"], [size, "67.5", "67.5"]] as const) {
+  for (const [field, input, committed] of [[angle, "241,25", "241,25"], [size, "67.5", "67,5"]] as const) {
     await field.fill(input);
     await active.scrollIntoViewIfNeeded();
     await expect(field).toBeFocused();
@@ -178,8 +179,8 @@ test("ajuste la pose, reprend les brouillons et réenregistre une pièce sans do
     await expect(field).toHaveValue(committed);
     expect((await renderedPose(active)).x).toBeGreaterThan(before.x);
   }
-  await expect(angle).toHaveValue("241.25");
-  await expect(size).toHaveValue("67.5");
+  await expect(angle).toHaveValue("241,25");
+  await expect(size).toHaveValue("67,5");
   const incomingPose = await renderedPose(active);
 
   const historyFirst = page.getByRole("button", { name: "Pièce 1", exact: true });
@@ -192,7 +193,7 @@ test("ajuste la pose, reprend les brouillons et réenregistre une pièce sans do
   await page.getByRole("button", { name: "Suivant" }).click();
   await expect(page.getByText("Très incertain")).toBeVisible();
   await page.getByRole("button", { name: "Reprendre mon ajustement" }).click();
-  await expect(angle).toHaveValue("37.5");
+  await expect(angle).toHaveValue("37,5");
   await expect(page.getByRole("button", { name: "Précédent" })).toBeEnabled();
 
   await page.getByRole("button", { name: "Reprendre la nouvelle pièce" }).click();
@@ -202,7 +203,7 @@ test("ajuste la pose, reprend les brouillons et réenregistre une pièce sans do
 
   const onBoard = page.getByRole("button", { name: "Modifier la pièce 1 sur le puzzle" });
   await onBoard.click();
-  await expect(angle).toHaveValue("37.5");
+  await expect(angle).toHaveValue("37,5");
   await page.screenshot({ path: info.outputPath("atelier-retouche.png"), fullPage: true, animations: "disabled" });
   await page.getByRole("button", { name: "Enregistrer la pose" }).click();
   await expect(onBoard).toBeVisible();
@@ -294,4 +295,109 @@ test("les détails d’une recherche indisponible restent dans la console", asyn
   await search.click();
   await expect(page.getByAltText("Emplacement proposé")).toBeVisible();
   await expect(notice).toHaveCount(0);
+});
+
+test.describe("navigateur configuré en espagnol", () => {
+  test.use({ locale: "es-MX" });
+
+  test("détecte la langue du navigateur et mémorise le choix au clavier", async ({ page, context }, info) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto("/");
+    const picker = page.getByRole("combobox");
+    const importImage = page.getByRole("button", { name: "Importar imagen" });
+    await expect(importImage).toBeEnabled();
+    await expect(page.locator("html")).toHaveAttribute("lang", "es");
+    await expect(picker).toHaveAccessibleName("Idioma");
+    await expect(picker).toHaveValue("es");
+    await expect(picker.getByRole("option")).toHaveText(["Français", "English", "Español"]);
+    expect(await context.cookies()).toHaveLength(0);
+    await page.screenshot({ path: info.outputPath("selecteur-espagnol.png") });
+
+    await importImage.focus();
+    await page.keyboard.press("Tab");
+    await expect(picker).toBeFocused();
+    await page.keyboard.press("Home");
+    await expect(picker).toHaveValue("fr");
+    await expect(page.getByRole("heading", { name: "Image de référence" })).toBeVisible();
+    const saved = (await context.cookies()).find(({ name }) => name === localeCookieName);
+    expect(saved).toMatchObject({ value: "fr", path: "/", sameSite: "Lax" });
+    expect(saved?.expires).toBeGreaterThan(Date.now() / 1000 + 364 * 86400);
+
+    await page.reload();
+    await expect(picker).toHaveValue("fr");
+    await expect(page.locator("html")).toHaveAttribute("lang", "fr");
+    const otherTab = await context.newPage();
+    await otherTab.goto("/404.html");
+    await expect(otherTab.getByRole("heading", { name: "Cette page est introuvable" })).toBeVisible();
+    await otherTab.getByRole("combobox", { name: "Langue" }).selectOption("es");
+    await expect(otherTab.getByRole("heading", { name: "Página no encontrada" })).toBeVisible();
+    await otherTab.getByRole("link", { name: "Volver al rompecabezas" }).click();
+    await expect(otherTab.getByRole("heading", { name: "Imagen de referencia" })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+});
+
+test.describe("navigateur configuré dans une langue non prise en charge", () => {
+  test.use({ locale: "de-DE" });
+
+  test("utilise l’anglais puis applique le choix même si le cookie est bloqué", async ({ page, context, baseURL }) => {
+    if (!baseURL) throw new Error("Origine du serveur statique manquante.");
+    await context.addCookies([{ name: localeCookieName, value: "de", url: baseURL }]);
+    await page.goto("/");
+    const picker = page.getByRole("combobox");
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.getByRole("heading", { name: "Reference image" })).toBeVisible();
+    await expect(picker).toHaveValue("en");
+
+    await page.addInitScript(() => {
+      Object.defineProperty(document, "cookie", {
+        get() { throw new DOMException("Cookies bloqués", "SecurityError"); },
+        set() { throw new DOMException("Cookies bloqués", "SecurityError"); },
+      });
+    });
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Import image" })).toBeEnabled();
+    await picker.selectOption("es");
+    await expect(page.locator("html")).toHaveAttribute("lang", "es");
+    await expect(page.getByRole("heading", { name: "Imagen de referencia" })).toBeVisible();
+  });
+});
+
+test("traduit les messages en cours et conserve la pose lors du changement de langue", async ({ page }) => {
+  await workerFixture(page, fixture, 60_000);
+  await page.goto("/");
+  const picker = page.getByRole("combobox");
+  await expect(page.getByRole("button", { name: "Importer l’image" })).toBeEnabled();
+  const notice = page.getByRole("complementary").getByRole("alert");
+  await page.locator("#reference-input").setInputFiles({ name: "illisible.jpg", mimeType: "image/jpeg", buffer: Buffer.from("bad") });
+  await expect(notice).toHaveText("Impossible de lire cette image. Essayez une autre photo.");
+  await picker.selectOption("es");
+  await expect(notice).toHaveText("No se pudo leer esta imagen. Prueba con otra foto.");
+
+  await page.locator("#reference-input").setInputFiles(referencePath);
+  await expect(page.getByAltText("Imagen de referencia del rompecabezas")).toBeVisible();
+  await expect(page.getByText("0 piezas confirmadas", { exact: true })).toBeVisible();
+  await page.locator("#piece-input").setInputFiles(await makePhoto(page));
+  await page.getByRole("button", { name: "Colocar a mano" }).click();
+  const placement = page.locator(".piece-overlay.editable");
+  const manual = await renderedPose(placement);
+  await page.getByRole("button", { name: "Buscar en el rompecabezas" }).click();
+  await expect(page.getByRole("progressbar", { name: "Cargando la búsqueda" })).toHaveAttribute("value", "1900000");
+
+  await picker.selectOption("en");
+  await expect(page.getByRole("progressbar", { name: "Loading the search" })).toHaveAttribute("value", "1900000");
+  await page.getByRole("button", { name: "Stop search" }).click();
+  await expect(page.getByText("Search stopped.")).toBeVisible();
+  expect(await renderedPose(placement)).toEqual(manual);
+
+  await picker.selectOption("fr");
+  await expect(page.getByText("Recherche arrêtée.")).toBeVisible();
+  await page.getByRole("button", { name: "Confirmer la pose" }).click();
+  await expect(page.getByText("Pose enregistrée.")).toBeVisible();
+  await picker.selectOption("en");
+  await expect(page.getByText("Placement saved.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("1 piece confirmed", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Edit piece 1 on the puzzle" })).toBeVisible();
 });

@@ -1,15 +1,17 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { defaultLocale } from "../src/i18n/locale";
+import { LocaleProvider } from "../src/ui/locale-provider";
 import "./styles.css";
 
 export const metadata: Metadata = {
   title: "PieceSpot",
-  description: "L’atelier pour retrouver la place d’une pièce de puzzle, sur votre appareil.",
+  description: "Find where a jigsaw puzzle piece fits, right on your device.",
   metadataBase: new URL("https://piecespot.com"),
   alternates: { canonical: "/" },
   icons: { icon: "data:," },
 };
 
 export default function Layout({ children }: { children: ReactNode }) {
-  return <html lang="fr"><body>{children}</body></html>;
+  return <html lang={defaultLocale}><body><LocaleProvider>{children}</LocaleProvider></body></html>;
 }
