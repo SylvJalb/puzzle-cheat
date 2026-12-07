@@ -152,16 +152,25 @@ test("ajuste la pose, reprend les brouillons et réenregistre une pièce sans do
   expect(moved.x).toBeGreaterThan(50);
   expect(moved.y).toBeGreaterThan(50);
 
-  const origin = await center(active);
-  const rotate = await center(page.getByRole("button", { name: "Tourner la pièce" }));
+  const rotateHandle = page.getByRole("button", { name: "Tourner la pièce" });
+  await rotateHandle.scrollIntoViewIfNeeded();
+  const rotationCenter = await center(active);
+  const rotate = await center(rotateHandle);
+  const rotationOffset = { x: rotate.x - rotationCenter.x, y: rotate.y - rotationCenter.y };
   const turn = Math.PI / 3;
   await drag(page, rotate, {
-    x: origin.x + (rotate.x - origin.x) * Math.cos(turn) - (rotate.y - origin.y) * Math.sin(turn),
-    y: origin.y + (rotate.x - origin.x) * Math.sin(turn) + (rotate.y - origin.y) * Math.cos(turn),
+    x: rotationCenter.x + rotationOffset.x * Math.cos(turn) - rotationOffset.y * Math.sin(turn),
+    y: rotationCenter.y + rotationOffset.x * Math.sin(turn) + rotationOffset.y * Math.cos(turn),
   }, mobile);
   expect((await renderedPose(active)).angle).toBeCloseTo(turn, 1);
-  const resize = await center(page.getByRole("button", { name: "Redimensionner la pièce" }));
-  await drag(page, resize, { x: origin.x + (resize.x - origin.x) * 1.3, y: origin.y + (resize.y - origin.y) * 1.3 }, mobile);
+  const resizeHandle = page.getByRole("button", { name: "Redimensionner la pièce" });
+  await resizeHandle.scrollIntoViewIfNeeded();
+  const resizeCenter = await center(active);
+  const resize = await center(resizeHandle);
+  await drag(page, resize, {
+    x: resizeCenter.x + (resize.x - resizeCenter.x) * 1.3,
+    y: resizeCenter.y + (resize.y - resizeCenter.y) * 1.3,
+  }, mobile);
   expect((await renderedPose(active)).width / moved.width).toBeCloseTo(1.3, 1);
 
   await active.press("Shift+ArrowLeft");
@@ -311,15 +320,31 @@ test.describe("navigateur configuré en espagnol", () => {
     await expect(picker).toHaveAccessibleName("Idioma");
     await expect(picker).toHaveValue("es");
     await expect(picker.getByRole("option")).toHaveText(["Français", "English", "Español"]);
+    const license = page.getByRole("link", { name: "Licencia de PieceSpot" });
+    const notices = page.getByRole("link", { name: "Licencias de terceros" });
+    await expect(license).toHaveAttribute("href", "/legal/LICENSE.txt");
+    await expect(notices).toHaveAttribute("href", "/legal/THIRD_PARTY_NOTICES.txt");
+    const licenseResponse = await page.request.get("/legal/LICENSE.txt");
+    await expect(licenseResponse).toBeOK();
+    expect(await licenseResponse.text()).toContain("PieceSpot Source Available License 1.0");
+    const noticesResponse = await page.request.get("/legal/THIRD_PARTY_NOTICES.txt");
+    await expect(noticesResponse).toBeOK();
+    expect(await noticesResponse.text()).toContain("ONNX Runtime Web");
     expect(await context.cookies()).toHaveLength(0);
     await page.screenshot({ path: info.outputPath("selecteur-espagnol.png") });
 
     await importImage.focus();
     await page.keyboard.press("Tab");
+    await expect(license).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(notices).toBeFocused();
+    await page.keyboard.press("Tab");
     await expect(picker).toBeFocused();
     await page.keyboard.press("Home");
     await expect(picker).toHaveValue("fr");
     await expect(page.getByRole("heading", { name: "Image de référence" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Licence PieceSpot" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Licences tierces" })).toBeVisible();
     const saved = (await context.cookies()).find(({ name }) => name === localeCookieName);
     expect(saved).toMatchObject({ value: "fr", path: "/", sameSite: "Lax" });
     expect(saved?.expires).toBeGreaterThan(Date.now() / 1000 + 364 * 86400);
@@ -348,6 +373,8 @@ test.describe("navigateur configuré dans une langue non prise en charge", () =>
     const picker = page.getByRole("combobox");
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
     await expect(page.getByRole("heading", { name: "Reference image" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "PieceSpot license" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Third-party notices" })).toBeVisible();
     await expect(picker).toHaveValue("en");
 
     await page.addInitScript(() => {

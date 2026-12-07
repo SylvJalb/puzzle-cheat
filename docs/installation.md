@@ -30,7 +30,7 @@ npm run models:browser -- .qa/mobile
 npm run models:browser -- --verify
 ```
 
-Le serveur local associe `.flexglue/models/` au chemin `/models/`. Pour assembler un export autonome à partir des fichiers installés et le tester sans cet accès, exécutez les deux commandes suivantes.
+Le serveur local associe `.flexglue/models/` au chemin `/models/` et donne accès aux licences FlexGlue et DINOv3 dans ce même chemin. Pour assembler un export autonome à partir des fichiers installés et le tester sans cet accès, exécutez les deux commandes suivantes.
 
 ```bash
 PIECESPOT_BUNDLE_MODELS=1 npm run build
@@ -40,6 +40,8 @@ PIECESPOT_EXPORT_ONLY=1 npm run preview
 ## Déployer sur Vercel
 
 Vercel sert le dossier `out/`. Un build Git standard fournit déjà l’interface et le moteur du navigateur. Les deux fichiers ONNX se préparent à part et doivent être fournis au build pour activer la recherche. Vérifiez les conditions de la licence DINOv3 avant leur mise à disposition. Le build vérifie la taille et le SHA256, puis place dans `out/models/` les deux ONNX, le manifeste généré et les copies des licences DINOv3 et FlexGlue. [Licence DINOv3](../models/licenses/DINOv3_LICENSE.md).
+
+Chaque export inclut aussi le texte de la licence PieceSpot et les notices des bibliothèques accessibles depuis l’atelier. Toute version hébergée qui réutilise le code doit afficher le crédit PieceSpot. Une version qui propose la même recherche de pièces comme fonction principale demande un accord écrit préalable, même si elle est gratuite. [Licence PieceSpot](../LICENSE.md) · [Notices tierces](../THIRD_PARTY_NOTICES.txt).
 
 Pour les déploiements automatiques depuis Git, placez les deux ONNX quantifiés dans un stockage HTTPS en conservant leurs noms épinglés. Sur Hugging Face, joignez les licences au dépôt de modèles et utilisez `https://huggingface.co/<compte>/<dépôt>/resolve/<révision>/` comme valeur de `PIECESPOT_MODELS_URL`. La révision complète fixe les fichiers utilisés. Le build suit les redirections HTTPS du téléchargement. Un dépôt public se lit sans jeton. [URL de téléchargement Hugging Face](https://huggingface.co/docs/huggingface_hub/package_reference/file_download#huggingface_hub.hf_hub_url).
 

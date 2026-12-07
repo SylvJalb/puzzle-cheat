@@ -16,6 +16,13 @@ if (!probe) {
     await rm(new URL(`ort-wasm-simd-threaded.asyncify.${ext}`, assets), { force: true });
   }
   await precompress(fileURLToPath(new URL("ort-wasm-simd-threaded.wasm", assets)));
+
+  const legal = new URL("public/legal/", root);
+  await mkdir(legal, { recursive: true });
+  await Promise.all([
+    copyFile(new URL("LICENSE.md", root), new URL("LICENSE.txt", legal)),
+    copyFile(new URL("THIRD_PARTY_NOTICES.txt", root), new URL("THIRD_PARTY_NOTICES.txt", legal)),
+  ]);
 }
 
 await build({

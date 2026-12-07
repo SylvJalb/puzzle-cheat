@@ -50,3 +50,11 @@ npm run preview
 Ouvrez [l’atelier local](http://127.0.0.1:4173).
 
 La recherche charge à la demande les modèles FlexGlue pour navigateur. [Préparer les modèles et héberger le site](docs/installation.md) · [Tests et validation](docs/validation.md) · [Outil Python d’origine](docs/installation.md#outil-python-historique).
+
+## Licence et attribution
+
+Le code et la documentation originale de PieceSpot sont disponibles sous la [PieceSpot Source Available License 1.0](LICENSE.md). Vous pouvez les utiliser, les modifier et partager un fork de développement. Les usages commerciaux qui ne concurrencent pas PieceSpot sont permis, y compris l’usage interne en entreprise et les tutoriels ou démonstrations rémunérés ou sponsorisés. Une application ou un service qui réutilise le code pour proposer à des tiers la même recherche de pièces comme fonction principale demande un accord écrit préalable, même si l’accès est gratuit.
+
+Conservez le texte de la licence et les mentions de copyright dans les copies redistribuées. Affichez le crédit [PieceSpot](https://piecespot.com) dans le README d’un fork public, l’interface d’une version hébergée autorisée ou le contenu qui présente publiquement votre réutilisation. Dans une vidéo, vous pouvez par exemple mettre « PieceSpot (https://piecespot.com) » dans la description. Si vous parlez simplement de l’outil, le lien est apprécié.
+
+Les visuels de démonstration sont exclus de la licence PieceSpot. Les dépendances et les poids de modèles sont régis par leurs propres conditions. [Notices des composants tiers](THIRD_PARTY_NOTICES.txt).

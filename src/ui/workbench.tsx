@@ -417,7 +417,13 @@ export function Workbench() {
           </section>}
         </>}
         {notice && <p role="alert" className="notice">{messages.notices[notice]}</p>}
-        <p className="privacy"><span className="local-mark" aria-hidden="true" />{workbench.privacy}</p>
+        <footer>
+          <p className="privacy"><span className="local-mark" aria-hidden="true" />{workbench.privacy}</p>
+          <div className="license-links">
+            <a href="/legal/LICENSE.txt">{workbench.license}</a>
+            <a href="/legal/THIRD_PARTY_NOTICES.txt">{workbench.thirdPartyNotices}</a>
+          </div>
+        </footer>
       </aside>
     </main>
 
