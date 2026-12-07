@@ -6,7 +6,7 @@ import {
 import type { Photo, Placement, Point, Pose, Reference } from "../types";
 
 type GestureKind = "move" | "rotate" | "scale";
-type Gesture = { pointerId: number; pieceId: string; kind: GestureKind; origin: Point; pose: Pose };
+type Gesture = { pointerId: number; pieceId: string; kind: GestureKind; origin: Point; pose?: Pose };
 type ActivePiece = { id: string; cutout: Photo; pose: Pose; proposed: boolean; animate: boolean };
 type NumberedPlacement = { piece: Placement; number: number };
 
@@ -137,15 +137,17 @@ export function ReferenceImage({ reference, placements, active, previewRef, disa
     event.currentTarget.focus({ preventScroll: true });
     gesture.current = {
       pointerId: event.pointerId, pieceId: active.id, kind,
-      origin: imagePoint(event, element.getBoundingClientRect()), pose: active.pose,
+      origin: imagePoint(event, element.getBoundingClientRect()),
     };
     element.setPointerCapture(event.pointerId);
   }
 
   function moveGesture(event: PointerEvent<HTMLDivElement>) {
     const current = gesture.current;
-    if (disabled || !current || current.pointerId !== event.pointerId || current.pieceId !== active?.id) return;
-    const { pose, origin, kind } = current;
+    if (disabled || !active || !current || current.pointerId !== event.pointerId || current.pieceId !== active.id) return;
+    // Pointer down can blur a pose field. Start from its committed value on the first move.
+    const pose = current.pose ??= active.pose;
+    const { origin, kind } = current;
     const point = imagePoint(event, event.currentTarget.getBoundingClientRect());
     if (kind === "move") {
       onPose({ ...pose, x: pose.x + point.x - origin.x, y: pose.y + point.y - origin.y });

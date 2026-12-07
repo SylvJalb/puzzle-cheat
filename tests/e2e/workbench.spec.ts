@@ -167,10 +167,17 @@ test("ajuste la pose, reprend les brouillons et réenregistre une pièce sans do
   expect((await renderedPose(active)).x).toBeCloseTo(moved.x - 100 * 10 / 750, 3);
   const angle = page.getByRole("textbox", { name: "Angle (°)" });
   const size = page.getByRole("textbox", { name: "Taille (%)" });
-  await angle.fill("241,25");
-  await angle.press("Enter");
-  await size.fill("67.5");
-  await size.press("Enter");
+  for (const [field, input, committed] of [[angle, "241,25", "241.25"], [size, "67.5", "67.5"]] as const) {
+    await field.fill(input);
+    await active.scrollIntoViewIfNeeded();
+    await expect(field).toBeFocused();
+    const from = await center(active);
+    const before = await renderedPose(active);
+    await drag(page, from, { x: from.x + 18, y: from.y - 12 }, mobile);
+    await expect(field).not.toBeFocused();
+    await expect(field).toHaveValue(committed);
+    expect((await renderedPose(active)).x).toBeGreaterThan(before.x);
+  }
   await expect(angle).toHaveValue("241.25");
   await expect(size).toHaveValue("67.5");
   const incomingPose = await renderedPose(active);
