@@ -4,6 +4,7 @@ import {
   useEffect, useLayoutEffect, useRef, type CSSProperties, type KeyboardEvent, type PointerEvent, type RefObject,
 } from "react";
 import type { Photo, Placement, Point, Pose, Reference } from "../types";
+import { useLocale } from "./locale-provider";
 
 type GestureKind = "move" | "rotate" | "scale";
 type Gesture = { pointerId: number; pieceId: string; kind: GestureKind; origin: Point; pose?: Pose };
@@ -50,6 +51,7 @@ function EditablePiece({ reference, active, frameRef, previewRef, disabled, star
   startGesture: (event: PointerEvent<HTMLElement>, kind: GestureKind) => void;
   onPose: (pose: Pose) => void;
 }) {
+  const { messages: { pose: labels } } = useLocale();
   const { cutout, pose, proposed, animate } = active;
   const overlayRef = useRef<HTMLDivElement>(null);
   const previous = useRef<Pose | null>(null);
@@ -98,13 +100,13 @@ function EditablePiece({ reference, active, frameRef, previewRef, disabled, star
   }
 
   return <div ref={overlayRef} className="piece-overlay editable" style={poseStyle(reference, cutout, pose)}
-    data-editable={!disabled} role="group" aria-label="Déplacer la pièce" aria-describedby="pose-tip" tabIndex={disabled ? -1 : 0}
+    data-editable={!disabled} role="group" aria-label={labels.move} aria-describedby="pose-tip" tabIndex={disabled ? -1 : 0}
     onPointerDown={(event) => grab(event, "move")} onKeyDown={nudge}>
-    <BlobImage photo={cutout} alt={proposed ? "Emplacement proposé" : "Pièce en cours de placement"} />
+    <BlobImage photo={cutout} alt={proposed ? labels.proposed : labels.inProgress} />
     {!disabled && <>
-      <button className="pose-handle rotate-handle" type="button" aria-label="Tourner la pièce" title="Tourner la pièce" tabIndex={-1}
+      <button className="pose-handle rotate-handle" type="button" aria-label={labels.rotate} title={labels.rotate} tabIndex={-1}
         onPointerDown={(event) => grab(event, "rotate")}>↻</button>
-      <button className="pose-handle resize-handle" type="button" aria-label="Redimensionner la pièce" title="Redimensionner la pièce" tabIndex={-1}
+      <button className="pose-handle resize-handle" type="button" aria-label={labels.resize} title={labels.resize} tabIndex={-1}
         onPointerDown={(event) => grab(event, "scale")}>↘</button>
     </>}
   </div>;
@@ -119,6 +121,7 @@ export function ReferenceImage({ reference, placements, active, previewRef, disa
   onSelect: (id: string) => void;
   onPose: (pose: Pose) => void;
 }) {
+  const { messages, numbers } = useLocale();
   const frame = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture | null>(null);
 
@@ -168,12 +171,12 @@ export function ReferenceImage({ reference, placements, active, previewRef, disa
 
   return <div ref={frame} className="reference-image" style={{ "--ratio": reference.width / reference.height } as CSSProperties}
     onPointerMove={moveGesture} onPointerUp={endGesture} onPointerCancel={endGesture} onLostPointerCapture={endGesture}>
-    <BlobImage photo={reference} alt="Image de référence du puzzle" className="reference-photo" />
+    <BlobImage photo={reference} alt={messages.workbench.referenceAlt} className="reference-photo" />
     {placements.filter(({ piece }) => piece.id !== active?.id).map(({ piece, number }) =>
-      <button key={piece.id} type="button" aria-label={`Modifier la pièce ${number} sur le puzzle`}
+      <button key={piece.id} type="button" aria-label={messages.pose.editConfirmed(numbers.format(number))}
         className="piece-overlay confirmed" style={poseStyle(reference, piece, piece.pose)}
         disabled={disabled} onClick={() => onSelect(piece.id)}>
-        <BlobImage photo={piece} alt="Pièce confirmée" />
+        <BlobImage photo={piece} alt={messages.pose.confirmed} />
       </button>)}
     {active && <EditablePiece key={active.id} reference={reference} active={active} disabled={disabled}
       frameRef={frame} previewRef={previewRef} startGesture={startGesture} onPose={onPose} />}

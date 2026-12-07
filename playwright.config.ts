@@ -6,7 +6,7 @@ const baseURL = `http://127.0.0.1:${port}`;
 export default defineConfig({
   testDir: "./tests/e2e",
   workers: 1,
-  use: { baseURL },
+  use: { baseURL, locale: "fr-FR" },
   webServer: {
     command: "node scripts/serve.mjs --qa",
     url: baseURL,
