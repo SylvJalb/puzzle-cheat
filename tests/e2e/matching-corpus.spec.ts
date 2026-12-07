@@ -12,6 +12,7 @@ type Measurement = {
   expectedAbstention: boolean;
   correctRank: number;
   wrongCandidates: number;
+  verifiedWrongCandidates: number;
   candidates: SearchResult["candidates"];
   views: number;
   focusMs: number;
@@ -80,14 +81,17 @@ for (const scene of matchingCorpus) {
       if (!result) throw new Error("Résultat du worker indisponible.");
       await expect(result.candidates.length ? overlay : abstention).toBeVisible();
       const correctRank = sample.abstain ? 0 : result.candidates.findIndex(({ pose }) => nearTruth(pose, sample.photo)) + 1;
-      const wrongCandidates = result.candidates.filter(({ pose }) => sample.abstain || !nearTruth(pose, sample.photo)).length;
-      const row = { sample: sample.name, expectedAbstention: !!sample.abstain, correctRank, wrongCandidates,
+      const wrong = result.candidates.filter(({ pose }) => sample.abstain || !nearTruth(pose, sample.photo));
+      const verifiedWrongCandidates = wrong.filter(({ uncertain }) => !uncertain).length;
+      const row = { sample: sample.name, expectedAbstention: !!sample.abstain, correctRank, wrongCandidates: wrong.length, verifiedWrongCandidates,
         candidates: result.candidates, views: result.searchedViews, focusMs: result.timings.focusMs ?? 0, ms: Date.now() - time };
       measurements.push(row);
       console.log(JSON.stringify({ scene: scene.name, ...row }));
       if (!alternateWorker) {
         expect.soft(row.views, `${sample.name} · budget de comparaisons`).toBeLessThanOrEqual(9);
-        expect.soft(wrongCandidates, `${sample.name} · propositions hors de la pose attendue`).toBe(0);
+        expect.soft(result.candidates.length, `${sample.name} · nombre de propositions`).toBeLessThanOrEqual(8);
+        expect.soft(verifiedWrongCandidates, `${sample.name} · propositions erronées sans libellé d’incertitude`).toBe(0);
+        if (result.candidates[0]?.uncertain) await expect(page.getByText("Très incertain", { exact: true })).toBeVisible();
         if (!sample.abstain) expect.soft(correctRank, `${sample.name} · rang de la pose attendue`).toBe(1);
       }
     }

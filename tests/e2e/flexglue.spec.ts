@@ -36,12 +36,15 @@ async function importReference(page: Page, path = referencePath) {
 async function checkPose(overlay: Locator, width: number, height: number, expected: {
   x: number; y: number; width: number; angle: number; magnification: number;
 }) {
-  const pose = await overlay.evaluate((image: HTMLImageElement, size) => ({
-    x: parseFloat(image.style.left) * size.width / 100,
-    y: parseFloat(image.style.top) * size.height / 100,
-    angle: Number(image.style.transform.match(/rotate\(([-.0-9]+)rad\)/)?.[1]),
-    scale: (parseFloat(image.style.width) * size.width / 100) / Number(image.getAttribute("width")),
-  }), { width, height });
+  const pose = await overlay.evaluate((image: HTMLImageElement, size) => {
+    const style = image.parentElement!.style;
+    return {
+      x: parseFloat(style.left) * size.width / 100,
+      y: parseFloat(style.top) * size.height / 100,
+      angle: Number(style.transform.match(/rotate\(([-.0-9]+)rad\)/)?.[1]),
+      scale: (parseFloat(style.width) * size.width / 100) / Number(image.getAttribute("width")),
+    };
+  }, { width, height });
   expect(Math.hypot(pose.x - expected.x, pose.y - expected.y)).toBeLessThan(expected.width * 0.14);
   expect(Math.abs(pose.angle + expected.angle)).toBeLessThan(0.28);
   expect(Math.abs(pose.scale * expected.magnification - 1)).toBeLessThan(0.22);
@@ -66,7 +69,7 @@ async function searchPhoto(page: Page, photo: Awaited<ReturnType<typeof makePhot
     const image = document.querySelector<HTMLImageElement>('img[alt="Emplacement proposé"]');
     if (image) {
       await image.decode();
-      await Promise.all(image.getAnimations().map((animation) => animation.finished));
+      await Promise.all(image.parentElement!.getAnimations().map((animation) => animation.finished));
     }
     await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     return performance.now();
@@ -114,18 +117,19 @@ test("le vrai moteur retrouve un motif répété à partir d’une pièce légè
   const centers = [[220, 320], [420, 520], [540, 740]];
   const seen = new Set<number>();
   const next = page.getByRole("button", { name: "Suivant" });
-  for (let i = 0; i < centers.length; i++) {
+  for (let i = 0; i < 8; i++) {
     const [x, y] = await overlay.evaluate((image: HTMLImageElement) => [
-      parseFloat(image.style.left) * 750 / 100, parseFloat(image.style.top) * 1000 / 100,
+      parseFloat(image.parentElement!.style.left) * 750 / 100, parseFloat(image.parentElement!.style.top) * 1000 / 100,
     ]);
     const closest = centers.findIndex(([cx, cy]) => Math.hypot(x - cx, y - cy) < 20);
-    console.log("Motif", { x, y, closest });
-    expect(closest).toBeGreaterThanOrEqual(0);
-    seen.add(closest);
+    const uncertain = await page.getByText("Très incertain", { exact: true }).isVisible();
+    console.log("Motif", { x, y, closest, uncertain });
+    if (!uncertain) expect(closest).toBeGreaterThanOrEqual(0);
+    if (closest >= 0) seen.add(closest);
     if (!await next.isVisible() || !await next.isEnabled()) break;
     await next.click();
   }
-  expect(seen.size).toBeGreaterThanOrEqual(2);
+  expect(seen.size).toBe(centers.length);
 });
 
 test("l’atelier place deux pièces tournées à des échelles différentes avec le vrai worker", async ({ workbench: { page, origin } }, info) => {
@@ -174,14 +178,23 @@ test("la recherche ciblée retrouve un petit détail tourné avec les vrais mod�
   console.log("Pose petit détail", JSON.stringify(await checkPose(overlay, 750, 1000, expected)));
 });
 
-test("une pièce provenant d’une autre image laisse le puzzle sans proposition", async ({ workbench: { page, origin } }, info) => {
+test("une pièce provenant d’une autre image ne donne aucune pose vérifiée", async ({ workbench: { page, origin } }, info) => {
   test.setTimeout(270_000);
+  await observeSearch(page);
   await page.goto(origin);
   await importReference(page);
   const photo = await makePhoto(page, { x: 440, y: 310 }, ".flexglue/fixtures/berlin2.jpg");
-  await searchPhoto(page, photo, info, "hors-puzzle");
-  await expect(page.getByText("Aucun emplacement trouvé", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Confirmer la pose" })).toHaveCount(0);
+  const { overlay } = await searchPhoto(page, photo, info, "hors-puzzle");
+  const report = await page.evaluate(() => (window as ObservedPage).flexglueResults?.[0]);
+  if (!report) throw new Error("Résultat du worker indisponible.");
+  expect(report.candidates.every(({ uncertain }) => uncertain)).toBe(true);
+  if (report.candidates.length) {
+    await expect(overlay).toBeVisible();
+    await expect(page.getByText("Très incertain", { exact: true })).toBeVisible();
+  } else {
+    await expect(page.getByText("Aucun emplacement trouvé", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Placer à la main" })).toBeVisible();
+  }
 });
 
 test("la pièce d’une autre référence conserve sa pose sous une lumière plus faible", async ({ workbench: { page, origin } }, info) => {

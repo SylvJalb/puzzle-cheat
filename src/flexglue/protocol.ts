@@ -1,4 +1,4 @@
-import type { Candidate, Photo, Reference } from "../types";
+import type { Photo, Proposal, Reference } from "../types";
 
 export type Progress =
   | { stage: "download"; bytes: number; total: number }
@@ -8,7 +8,7 @@ export type Progress =
 
 export type SearchRequest = { id: number; reference: Reference; cutout: Photo };
 export type SearchResult = {
-  candidates: Candidate[];
+  candidates: Proposal[];
   elapsedMs: number;
   timings: { preparationMs: number; descriptorMs: number; matcherMs: number; focusMs: number };
   cachedViews: number;

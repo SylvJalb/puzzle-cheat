@@ -1,6 +1,6 @@
 import type { Pose, Raster } from "../types";
 
-type FocusHint = { pose: Pose; correlation: number };
+export type FocusHint = { pose: Pose; correlation: number };
 type SignalImage = { width: number; height: number; colors: Float32Array };
 type Template = { x: number[]; y: number[]; colors: Float32Array; energy: number };
 // Poses in the reduced reference, with x and y measured from pixel centres.
@@ -246,7 +246,7 @@ function peaks(image: SignalImage, coarse: Template, fine: Template, smooth: boo
   }).sort((a, b) => b.score - a.score);
 }
 
-/** Shortlist zooms for FlexGlue. No photometric hint is presented to the user on its own. */
+/** Shortlist visually similar regions for verification or uncertain proposals. */
 export function focusHints(reference: Raster, cutout: Raster): FocusHint[] {
   const sharp = printTemplate(cutout, 8);
   const coarse = printTemplate(cutout, coarseGrid) ?? sharp;

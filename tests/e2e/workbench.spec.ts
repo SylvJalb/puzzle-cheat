@@ -1,9 +1,10 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { Point, Proposal } from "../../src/types";
 import { makePhoto, referencePath } from "./photos";
 
-const fixture = [
-  { pose: { x: 290, y: 430, scale: 0.62, angle: -0.5 }, inliers: 17, rmse: 1, quality: 12 },
-  { pose: { x: 512, y: 650, scale: 0.6, angle: 0.36 }, inliers: 14, rmse: 1.1, quality: 10 },
+const fixture: Proposal[] = [
+  { pose: { x: 290, y: 430, scale: 0.62, angle: -0.5 }, inliers: 17, rmse: 1, quality: 12, source: "geometry", uncertain: false },
+  { pose: { x: 512, y: 650, scale: 0.6, angle: 0.36 }, correlation: 0.61, source: "visual", uncertain: true },
 ];
 
 async function workerFixture(page: Page, candidates = fixture, delay = 80) {
@@ -19,6 +20,39 @@ async function workerFixture(page: Page, candidates = fixture, delay = 80) {
         setTimeout(() => self.postMessage({ id, event: "result", result: { candidates: ${JSON.stringify(candidates)} } }), ${delay});
       };
     `,
+  }));
+}
+
+async function center(locator: Locator): Promise<Point> {
+  const box = await locator.boundingBox();
+  if (!box) throw new Error("Élément du puzzle introuvable.");
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+async function drag(page: Page, from: Point, to: Point, mobile: boolean) {
+  if (mobile) {
+    const cdp = await page.context().newCDPSession(page);
+    try {
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [from] });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [to] });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    } finally {
+      await cdp.detach();
+    }
+    return;
+  }
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 4 });
+  await page.mouse.up();
+}
+
+async function renderedPose(locator: Locator) {
+  return locator.evaluate((element: HTMLElement) => ({
+    x: parseFloat(element.style.left),
+    y: parseFloat(element.style.top),
+    width: parseFloat(element.style.width),
+    angle: Number(element.style.transform.match(/rotate\(([-.0-9]+)rad\)/)?.[1]),
   }));
 }
 
@@ -58,9 +92,10 @@ test("détourage réel, navigation des poses simulées, confirmation et restaura
   await expect(page.getByText("Emplacement 1 sur 2")).toBeVisible();
   const previous = page.getByRole("button", { name: "Précédent" });
   const next = page.getByRole("button", { name: "Suivant" });
-  const overlay = page.getByAltText("Emplacement proposé");
+  const overlay = page.getByRole("group", { name: "Déplacer la pièce" });
   await expect(previous).toBeDisabled();
   await expect(overlay).toHaveAttribute("style", /rotate\(-0.5rad\)/);
+  await expect(page.getByText("Très incertain")).toHaveCount(0);
   await expect(page.getByAltText("Pièce confirmée")).toHaveCount(0);
   if (info.project.name === "mobile") {
     expect(await overlay.evaluate((image) => image.getAnimations().length)).toBe(0);
@@ -69,6 +104,7 @@ test("détourage réel, navigation des poses simulées, confirmation et restaura
   await next.focus();
   await next.press("Enter");
   await expect(page.getByText("Emplacement 2 sur 2")).toBeVisible();
+  await expect(page.getByText("Très incertain")).toBeVisible();
   await expect(next).toBeDisabled();
   await expect(overlay).toHaveAttribute("style", /rotate\(0.36rad\)/);
   await previous.click();
@@ -79,9 +115,99 @@ test("détourage réel, navigation des poses simulées, confirmation et restaura
   await expect(page.getByText("1 pièce confirmée", { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByText("1 pièce confirmée", { exact: true })).toBeVisible();
-  await expect(page.getByAltText("Pièce confirmée")).toHaveAttribute("style", /rotate\(-0.5rad\)/);
+  await expect(page.getByRole("button", { name: "Modifier la pièce 1 sur le puzzle" })).toHaveAttribute("style", /rotate\(-0.5rad\)/);
+  await page.getByRole("button", { name: "Pièce 1", exact: true }).click();
+  await page.getByRole("button", { name: "Voir les propositions" }).click();
+  await next.click();
+  await expect(page.getByText("Très incertain")).toBeVisible();
+  await expect(overlay).toHaveAttribute("style", /rotate\(0.36rad\)/);
+  await page.screenshot({ path: info.outputPath("atelier-propositions.png"), fullPage: true, animations: "disabled" });
+  expect(requests.filter((url) => url.includes("/inference/flexglue-worker.mjs"))).toHaveLength(1);
   expect(requests.every((url) => url.startsWith(`GET ${new URL(page.url()).origin}/`) || url.startsWith("GET blob:"))).toBe(true);
   expect(errors).toEqual([]);
+});
+
+test("ajuste la pose, reprend les brouillons et réenregistre une pièce sans doublon", async ({ page }, info) => {
+  await workerFixture(page);
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Importer l’image" })).toBeEnabled();
+  await page.locator("#reference-input").setInputFiles(referencePath);
+  await expect(page.getByAltText("Image de référence du puzzle")).toBeVisible();
+  const pieceInput = page.locator("#piece-input");
+  const confirm = page.getByRole("button", { name: "Confirmer la pose" });
+  await pieceInput.setInputFiles(await makePhoto(page));
+  await page.getByRole("button", { name: "Rechercher sur le puzzle" }).click();
+  await confirm.click();
+  await expect(page.getByText("1 pièce confirmée", { exact: true })).toBeVisible();
+
+  await pieceInput.setInputFiles(await makePhoto(page, { angle: 0.35 }));
+  await page.getByRole("button", { name: "Placer à la main" }).click();
+  const active = page.getByRole("group", { name: "Déplacer la pièce" });
+  await active.scrollIntoViewIfNeeded();
+  const mobile = info.project.name === "mobile";
+  const start = await center(active);
+  await drag(page, start, { x: start.x + 30, y: start.y + 20 }, mobile);
+  const moved = await renderedPose(active);
+  expect(moved.x).toBeGreaterThan(50);
+  expect(moved.y).toBeGreaterThan(50);
+
+  const origin = await center(active);
+  const rotate = await center(page.getByRole("button", { name: "Tourner la pièce" }));
+  const turn = Math.PI / 3;
+  await drag(page, rotate, {
+    x: origin.x + (rotate.x - origin.x) * Math.cos(turn) - (rotate.y - origin.y) * Math.sin(turn),
+    y: origin.y + (rotate.x - origin.x) * Math.sin(turn) + (rotate.y - origin.y) * Math.cos(turn),
+  }, mobile);
+  expect((await renderedPose(active)).angle).toBeCloseTo(turn, 1);
+  const resize = await center(page.getByRole("button", { name: "Redimensionner la pièce" }));
+  await drag(page, resize, { x: origin.x + (resize.x - origin.x) * 1.3, y: origin.y + (resize.y - origin.y) * 1.3 }, mobile);
+  expect((await renderedPose(active)).width / moved.width).toBeCloseTo(1.3, 1);
+
+  await active.press("Shift+ArrowLeft");
+  expect((await renderedPose(active)).x).toBeCloseTo(moved.x - 100 * 10 / 750, 3);
+  const angle = page.getByRole("textbox", { name: "Angle (°)" });
+  const size = page.getByRole("textbox", { name: "Taille (%)" });
+  await angle.fill("241,25");
+  await angle.press("Enter");
+  await size.fill("67.5");
+  await size.press("Enter");
+  await expect(angle).toHaveValue("241.25");
+  await expect(size).toHaveValue("67.5");
+  const incomingPose = await renderedPose(active);
+
+  const historyFirst = page.getByRole("button", { name: "Pièce 1", exact: true });
+  await historyFirst.click();
+  await expect(historyFirst).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByAltText("Pièce confirmée")).toHaveCount(0);
+  await angle.fill("37,5");
+  await angle.press("Enter");
+  await page.getByRole("button", { name: "Voir les propositions" }).click();
+  await page.getByRole("button", { name: "Suivant" }).click();
+  await expect(page.getByText("Très incertain")).toBeVisible();
+  await page.getByRole("button", { name: "Reprendre mon ajustement" }).click();
+  await expect(angle).toHaveValue("37.5");
+  await expect(page.getByRole("button", { name: "Précédent" })).toBeEnabled();
+
+  await page.getByRole("button", { name: "Reprendre la nouvelle pièce" }).click();
+  expect(await renderedPose(active)).toEqual(incomingPose);
+  await confirm.click();
+  await expect(page.getByText("2 pièces confirmées", { exact: true })).toBeVisible();
+
+  const onBoard = page.getByRole("button", { name: "Modifier la pièce 1 sur le puzzle" });
+  await onBoard.click();
+  await expect(angle).toHaveValue("37.5");
+  await page.screenshot({ path: info.outputPath("atelier-retouche.png"), fullPage: true, animations: "disabled" });
+  await page.getByRole("button", { name: "Enregistrer la pose" }).click();
+  await expect(onBoard).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("2 pièces confirmées", { exact: true })).toBeVisible();
+  expect((await renderedPose(onBoard)).angle).toBeCloseTo(37.5 * Math.PI / 180, 5);
+  await expect(historyFirst).toHaveCount(1);
+
+  await page.getByRole("button", { name: "Pièce 2", exact: true }).click();
+  await page.getByRole("button", { name: "Rechercher des propositions" }).click();
+  await page.getByRole("button", { name: "Revenir à la pose enregistrée" }).click();
+  expect(await renderedPose(active)).toEqual(incomingPose);
 });
 
 test("seule une nouvelle image valide et confirmée remplace le puzzle", async ({ page }) => {
@@ -133,6 +259,9 @@ test("permet une autre photo après un résultat vide, un détourage raté ou un
   await search.click();
   await expect(page.getByText("Aucun emplacement trouvé")).toBeVisible();
   await expect(page.getByRole("button", { name: "Nouvelle photo" })).toBeEnabled();
+  await page.getByRole("button", { name: "Placer à la main" }).click();
+  await page.getByRole("button", { name: "Confirmer la pose" }).click();
+  await expect(page.getByText("1 pièce confirmée", { exact: true })).toBeVisible();
   await page.locator("#piece-input").setInputFiles(await makePhoto(page, { angle: 0.34 }));
   await expect(search).toBeEnabled();
 });
