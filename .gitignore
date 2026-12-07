@@ -8,6 +8,7 @@ node_modules/
 *.tsbuildinfo
 /.flexglue/
 /public/inference/
+/public/legal/
 /public/models/
 *.onnx
 *.pth

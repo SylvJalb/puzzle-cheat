@@ -14,7 +14,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 400 1rem/1.5 var(--sans); }
 button { font: inherit; }
-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+button:focus-visible, .license-links a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 button:disabled { cursor: default; opacity: .48; }
 p, figure { margin: 0; }
 h1, h2 { font-family: var(--serif); font-weight: 400; line-height: 1.07; letter-spacing: -.038em; margin: 0; }
@@ -84,6 +84,9 @@ h2 { font-size: clamp(1.7rem, 2.45vw, 2.25rem); }
 .guide > p:not(.privacy, .notice), dialog p { color: var(--muted); max-width: 34ch; }
 .privacy { display: flex; align-items: center; gap: .55rem; margin-top: .5rem; border-top: 1px solid var(--line); padding-top: .85rem; font-size: .79rem; color: var(--muted); }
 .local-mark { flex: 0 0 .45rem; height: .45rem; border-radius: 50%; border: 1px solid #516a54; }
+.license-links { display: flex; flex-wrap: wrap; gap: .1rem .85rem; margin-top: .25rem; font-size: .79rem; }
+.license-links a { color: var(--muted); padding-block: .2rem; text-underline-offset: .2em; }
+.license-links a:hover { color: var(--ink); }
 .primary, .secondary, .text-button { min-height: 44px; cursor: pointer; font-size: .87rem; font-weight: 570; }
 .primary, .secondary { border-radius: 2px; padding: .68rem .85rem; text-wrap: balance; }
 .primary { border: 1px solid var(--green); background: var(--green); color: #fffcf1; }

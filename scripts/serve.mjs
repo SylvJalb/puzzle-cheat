@@ -25,7 +25,11 @@ const types = {
 async function route(path) {
   if (path.startsWith("/models/")) {
     const name = path.slice("/models/".length);
-    if (/^(DINOv3_LICENSE\.md|FlexGlue_LICENSE\.txt)$/.test(name)) return resolve(out, "models", name);
+    if (/^(DINOv3_LICENSE\.md|FlexGlue_LICENSE\.txt)$/.test(name)) {
+      const bundled = resolve(out, "models", name);
+      if (exportOnly || (await stat(bundled).catch(() => undefined))?.isFile()) return bundled;
+      return resolve(root, "models/licenses", name);
+    }
     if (!/^(flexglue_[a-z0-9_]+\.onnx|flexglue-mobile\.json)$/.test(name)) throw new Error("Route invalide");
     const installed = resolve(root, ".flexglue/models", name);
     if (!exportOnly && (await stat(installed).catch(() => undefined))?.isFile()) return installed;
