@@ -1,6 +1,8 @@
 # PieceSpot
 
-Retrouvez où placer une pièce sur l’image de votre puzzle. Importez l’image complète du puzzle et une photo de la pièce, prise de dessus sur un fond uni. Vos photos et les poses confirmées restent dans le navigateur.
+Retrouvez où placer une pièce sur l’image de votre puzzle. Sur la page d’accueil, cliquez sur « Commencer » et choisissez une image nette, recadrée aux bords du puzzle. Photographiez ensuite une pièce de dessus sur un fond uni. Vos photos et les poses confirmées restent dans le navigateur.
+
+Si un puzzle est déjà enregistré, l’atelier s’ouvre directement. Cliquez sur le logo PieceSpot pour revoir la démonstration, puis sur « Reprendre mon puzzle » pour retrouver votre travail en cours.
 
 Parcourez les propositions avec « Précédent » et « Suivant », puis glissez, tournez ou redimensionnez la pièce avant de valider sa pose. Pour reprendre une pièce enregistrée, sélectionnez-la sur le puzzle ou dans l’historique.
 

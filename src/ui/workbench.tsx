@@ -9,7 +9,9 @@ import { segmentPiece } from "../segmentation";
 import { createPuzzleStore, PuzzleChanged, type Puzzle } from "../storage";
 import type { Photo, Placement, Pose, Proposal, Reference } from "../types";
 import { BlobImage, ReferenceImage } from "./images";
-import { useLocale } from "./locale-provider";
+import { Brand, LicenseLinks } from "./brand";
+import { Landing } from "./landing";
+import { LanguageSelect, useLocale } from "./locale-provider";
 import { PoseFields } from "./pose-fields";
 
 type Notice = keyof Messages["notices"];
@@ -48,6 +50,7 @@ export function Workbench() {
   const [puzzle, setPuzzle] = useState<Puzzle | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [canSave, setCanSave] = useState(true);
+  const [showDemo, setShowDemo] = useState(false);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<Notice>();
   const [savedNotice, setSavedNotice] = useState(false);
@@ -64,6 +67,9 @@ export function Workbench() {
   const dialog = useRef<HTMLDialogElement>(null);
   const previewRef = useRef<HTMLImageElement>(null);
   const board = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const landing = !puzzle || showDemo;
+  const previousLanding = useRef<boolean | undefined>(undefined);
   const placements = puzzle?.placements;
   const history = useMemo(() => [...placements ?? []]
     .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0) || a.id.localeCompare(b.id))
@@ -79,6 +85,12 @@ export function Workbench() {
   const pose = proposal?.pose ?? (draft.view === "manual" ? draft.manual : selected?.piece.pose);
   const busy = !!lookup || attempt.stage === "reading" || attempt.stage === "cutting";
   const locked = busy || saving;
+
+  useEffect(() => {
+    if (!loaded) return;
+    if (previousLanding.current !== undefined && previousLanding.current !== landing) heading.current?.focus();
+    previousLanding.current = landing;
+  }, [landing, loaded]);
 
   useEffect(() => {
     let active = true;
@@ -288,32 +300,40 @@ export function Workbench() {
   }
 
   const count = history.length;
+  const imagePicker = <input id="reference-input" type="file" accept={accept} hidden ref={referenceInput}
+    onChange={(event) => choose(event, importReference)} />;
+
+  if (landing) return <>
+    <Landing heading={heading} loaded={loaded} canSave={canSave} saving={saving} resume={!!puzzle}
+      error={!puzzle && notice ? messages.notices[notice] : undefined}
+      onStart={() => puzzle ? setShowDemo(false) : referenceInput.current?.click()} />
+    {imagePicker}
+  </>;
 
   return <>
     <header className="masthead">
-      <div className="wordmark"><span className="brand-mark" aria-hidden="true" />PieceSpot</div>
-      {puzzle && <button className="text-button" disabled={saving || busy} onClick={() => dialog.current?.showModal()}>
+      <button className="brand-button" aria-label={messages.landing.showDemo} title={messages.landing.showDemo}
+        disabled={locked} onClick={() => setShowDemo(true)}>
+        <Brand />
+      </button>
+      <button className="text-button" disabled={locked} onClick={() => dialog.current?.showModal()}>
         {workbench.newPuzzle}
-      </button>}
+      </button>
     </header>
 
     <main className="workbench">
       <section className="reference">
         <div className="reference-heading">
-          <h1>{workbench.referenceHeading}</h1>
-          {puzzle && <span role="status" className="piece-count">
+          <h1 ref={heading} tabIndex={-1}>{workbench.referenceHeading}</h1>
+          <span role="status" className="piece-count">
             {numbers.format(count)} {plurals.select(count) === "one" ? workbench.confirmedPiece : workbench.confirmedPieces}
-          </span>}
+          </span>
         </div>
-        <div className="board" ref={board} data-filled={!!puzzle}>
-          {puzzle ? <ReferenceImage key={puzzle.reference.id} reference={puzzle.reference} placements={history}
+        <div className="board" ref={board}>
+          <ReferenceImage key={puzzle.reference.id} reference={puzzle.reference} placements={history}
             active={piece && pose ? {
               id: piece.id, cutout: piece, pose, proposed: !!proposal, animate: !!draft.animate,
             } : undefined} previewRef={previewRef} disabled={locked} onSelect={selectPiece} onPose={movePiece} />
-            : <div className="board-empty">
-              <span className="image-mark" aria-hidden="true"><i /></span>
-              <p>{loaded ? workbench.imagePlaceholder : workbench.openingPuzzle}</p>
-            </div>}
         </div>
 
         {piece && pose && <section className="pose-controls" aria-label={poseText.controls}>
@@ -346,89 +366,77 @@ export function Workbench() {
       </section>
 
       <aside className="guide" aria-label={workbench.puzzleActions}>
-        {!puzzle ? <>
-          <h2>{workbench.preparePuzzle}</h2>
-          <p>{workbench.referenceInstructions}</p>
-          <button className="primary" disabled={!loaded || !canSave || saving} onClick={() => referenceInput.current?.click()}>
-            {saving ? workbench.readingReference : workbench.importReference}
-          </button>
-        </> : <>
-          <h2>{selected ? workbench.pieceNumber(numbers.format(selected.number)) : pose ? workbench.checkPose : workbench.photographPiece}</h2>
-          {!selected && attempt.stage === "idle" && <p>{workbench.photoInstructions}</p>}
+        <h2>{selected ? workbench.pieceNumber(numbers.format(selected.number)) : pose ? workbench.checkPose : workbench.photographPiece}</h2>
+        {!selected && attempt.stage === "idle" && <p>{workbench.photoInstructions}</p>}
 
-          {(raw || piece) && <div className="samples">
-            {raw && <figure>
-              <div className="sample"><BlobImage photo={raw} alt={workbench.piecePhoto} /></div>
-              <figcaption>{workbench.photo}</figcaption>
-            </figure>}
-            {piece && <figure key={piece.id} className="sample-reveal">
-              <div className="sample cutout"><BlobImage photo={piece} alt={workbench.cutoutPiece} imageRef={previewRef} /></div>
-              <figcaption>{workbench.cutout}</figcaption>
-            </figure>}
-          </div>}
-          {pose && <p className="pose-tip" id="pose-tip">{poseText.tip}</p>}
+        {(raw || piece) && <div className="samples">
+          {raw && <figure>
+            <div className="sample"><BlobImage photo={raw} alt={workbench.piecePhoto} /></div>
+            <figcaption>{workbench.photo}</figcaption>
+          </figure>}
+          {piece && <figure key={piece.id} className="sample-reveal">
+            <div className="sample cutout"><BlobImage photo={piece} alt={workbench.cutoutPiece} imageRef={previewRef} /></div>
+            <figcaption>{workbench.cutout}</figcaption>
+          </figure>}
+        </div>}
+        {pose && <p className="pose-tip" id="pose-tip">{poseText.tip}</p>}
 
-          {attempt.stage === "reading" && <p role="status">{workbench.readingPhoto}</p>}
-          {attempt.stage === "cutting" && <p role="status">{workbench.cuttingPiece}</p>}
-          {!selected && attempt.stage === "bad" && <p role="alert" className="notice">{messages.notices[attempt.reason]}</p>}
+        {attempt.stage === "reading" && <p role="status">{workbench.readingPhoto}</p>}
+        {attempt.stage === "cutting" && <p role="status">{workbench.cuttingPiece}</p>}
+        {!selected && attempt.stage === "bad" && <p role="alert" className="notice">{messages.notices[attempt.reason]}</p>}
 
-          {piece && !lookup && <>
-            {!hasSearched && !draft.failure && !proposals && <p className="connection-note">{workbench.firstSearchDownload}</p>}
-            {draft.failure && <p className="notice" role={draft.failure === "cancelled" ? "status" : "alert"}>
-              {messages.searchFailure[draft.failure]}
-            </p>}
-            {draft.proposals?.length === 0 && <p role="status" className="notice">{workbench.noPlacement}</p>}
-            {!proposals?.length && <button className={pose ? "secondary" : "primary"} disabled={locked}
-              onClick={() => void search()}>{selected ? workbench.searchSuggestions : workbench.searchPuzzle}</button>}
-            {!pose && <button className="secondary" disabled={locked} onClick={startManual}>{workbench.placeManually}</button>}
-          </>}
-
-          {lookup && <>
-            <div className="progress">
-              <p role="status">{messages.progress[lookup.progress?.stage ?? "prepare"]}</p>
-              {lookup.progress?.stage === "download" && <progress aria-label={messages.progress.downloadLabel}
-                max={lookup.progress.total} value={lookup.progress.bytes} />}
-            </div>
-            <button className="secondary" onClick={stop}>{workbench.stopSearch}</button>
-          </>}
-
-          {selected ? <button className="text-button" disabled={locked} onClick={() => {
-            setNotice(undefined);
-            setSelectedId(undefined);
-          }}>{attempt.stage === "idle" ? workbench.addPiece : workbench.resumePiece}</button> :
-          !busy && <div className="button-pair photo-actions">
-            <button className={attempt.stage === "idle" ? "primary" : "secondary"} disabled={saving}
-              onClick={() => cameraInput.current?.click()}>{attempt.stage === "idle" ? workbench.takePhoto : workbench.newPhoto}</button>
-            <button className="secondary" disabled={saving} onClick={() => pieceInput.current?.click()}>{workbench.importPhoto}</button>
-          </div>}
-          {savedNotice && <p role="status" className="saved-notice">{poseText.saved}</p>}
-
-          {count > 0 && <section className="piece-history" aria-labelledby="history-title">
-              <h3 id="history-title">{workbench.history}</h3>
-            <ul>{[...history].reverse().map(({ piece: saved, number }) =>
-              <li key={saved.id}>
-                <button type="button" className="history-piece" disabled={locked} aria-pressed={selectedId === saved.id}
-                  onClick={() => selectPiece(saved.id)}>
-                  <span className="history-thumb"><BlobImage photo={saved} alt="" /></span>
-                  {workbench.pieceNumber(numbers.format(number))}
-                </button>
-              </li>)}
-            </ul>
-          </section>}
+        {piece && !lookup && <>
+          {!hasSearched && !draft.failure && !proposals && <p className="connection-note">{workbench.firstSearchDownload}</p>}
+          {draft.failure && <p className="notice" role={draft.failure === "cancelled" ? "status" : "alert"}>
+            {messages.searchFailure[draft.failure]}
+          </p>}
+          {draft.proposals?.length === 0 && <p role="status" className="notice">{workbench.noPlacement}</p>}
+          {!proposals?.length && <button className={pose ? "secondary" : "primary"} disabled={locked}
+            onClick={() => void search()}>{selected ? workbench.searchSuggestions : workbench.searchPuzzle}</button>}
+          {!pose && <button className="secondary" disabled={locked} onClick={startManual}>{workbench.placeManually}</button>}
         </>}
+
+        {lookup && <>
+          <div className="progress">
+            <p role="status">{messages.progress[lookup.progress?.stage ?? "prepare"]}</p>
+            {lookup.progress?.stage === "download" && <progress aria-label={messages.progress.downloadLabel}
+              max={lookup.progress.total} value={lookup.progress.bytes} />}
+          </div>
+          <button className="secondary" onClick={stop}>{workbench.stopSearch}</button>
+        </>}
+
+        {selected ? <button className="text-button" disabled={locked} onClick={() => {
+          setNotice(undefined);
+          setSelectedId(undefined);
+        }}>{attempt.stage === "idle" ? workbench.addPiece : workbench.resumePiece}</button> :
+        !busy && <div className="button-pair photo-actions">
+          <button className={attempt.stage === "idle" ? "primary" : "secondary"} disabled={saving}
+            onClick={() => cameraInput.current?.click()}>{attempt.stage === "idle" ? workbench.takePhoto : workbench.newPhoto}</button>
+          <button className="secondary" disabled={saving} onClick={() => pieceInput.current?.click()}>{workbench.importPhoto}</button>
+        </div>}
+        {savedNotice && <p role="status" className="saved-notice">{poseText.saved}</p>}
+
+        {count > 0 && <section className="piece-history" aria-labelledby="history-title">
+          <h3 id="history-title">{workbench.history}</h3>
+          <ul>{[...history].reverse().map(({ piece: saved, number }) =>
+            <li key={saved.id}>
+              <button type="button" className="history-piece" disabled={locked} aria-pressed={selectedId === saved.id}
+                onClick={() => selectPiece(saved.id)}>
+                <span className="history-thumb"><BlobImage photo={saved} alt="" /></span>
+                {workbench.pieceNumber(numbers.format(number))}
+              </button>
+            </li>)}
+          </ul>
+        </section>}
         {notice && <p role="alert" className="notice">{messages.notices[notice]}</p>}
         <footer>
           <p className="privacy"><span className="local-mark" aria-hidden="true" />{workbench.privacy}</p>
-          <div className="license-links">
-            <a href="/legal/LICENSE.txt">{workbench.license}</a>
-            <a href="/legal/THIRD_PARTY_NOTICES.txt">{workbench.thirdPartyNotices}</a>
-          </div>
+          <LicenseLinks />
         </footer>
       </aside>
     </main>
 
-    <input id="reference-input" type="file" accept={accept} hidden ref={referenceInput}
-      onChange={(event) => choose(event, importReference)} />
+    {imagePicker}
     <input id="piece-input" type="file" accept={accept} hidden ref={pieceInput}
       onChange={(event) => choose(event, importPiece)} />
     <input id="camera-input" type="file" accept="image/*" capture="environment" hidden ref={cameraInput}
@@ -447,5 +455,6 @@ export function Workbench() {
         </div>
       </form>
     </dialog>
+    <LanguageSelect />
   </>;
 }

@@ -28,7 +28,7 @@ async function observeSearch(page: Page) {
 }
 
 async function importReference(page: Page, path = referencePath) {
-  await expect(page.getByRole("button", { name: "Importer l’image" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Commencer" })).toBeEnabled();
   await page.locator("#reference-input").setInputFiles({ name: "puzzle.jpg", mimeType: "image/jpeg", buffer: await readFile(path) });
   await expect(page.getByAltText("Image de référence du puzzle")).toHaveAttribute("src", /^blob:/);
 }
@@ -108,7 +108,7 @@ test("Berlin, vraie inférence ONNX Runtime Web à froid et à chaud", async ({ 
 test("le vrai moteur retrouve un motif répété à partir d’une pièce légèrement oblique", async ({ workbench: { page, origin } }, info) => {
   test.setTimeout(270_000);
   await page.goto(origin);
-  await expect(page.getByRole("button", { name: "Importer l’image" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Commencer" })).toBeEnabled();
   await page.locator("#reference-input").setInputFiles(await makeRepeatedReference(page));
   await expect(page.getByAltText("Image de référence du puzzle")).toHaveAttribute("src", /^blob:/);
   const { overlay, outcome } = await searchPhoto(page, await makePhoto(page, { perspective: 0.10 }), info, "motif");

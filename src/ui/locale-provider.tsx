@@ -5,6 +5,8 @@ import { defaultLocale, isLocale, languageNames, localeCookie, resolveLocale, ty
 import { catalogs, type Messages } from "../i18n/messages";
 
 const LocaleContext = createContext<{
+  locale: Locale;
+  chooseLanguage: (value: string) => void;
   messages: Messages;
   numbers: Intl.NumberFormat;
   plurals: Intl.PluralRules;
@@ -30,6 +32,16 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
   const [picked, setPicked] = useState<Locale>();
   const locale = picked ?? detected;
   const context = useMemo(() => ({
+    locale,
+    chooseLanguage(value: string) {
+      if (!isLocale(value)) return;
+      setPicked(value);
+      try {
+        document.cookie = localeCookie(value, location.protocol === "https:");
+      } catch {
+        // The selected language stays active for this page.
+      }
+    },
     messages: catalogs[locale],
     numbers: new Intl.NumberFormat(locale, { maximumFractionDigits: 2, useGrouping: false }),
     plurals: new Intl.PluralRules(locale),
@@ -39,24 +51,16 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
     document.documentElement.lang = locale;
   }, [locale]);
 
-  function chooseLanguage(value: string) {
-    if (!isLocale(value)) return;
-    setPicked(value);
-    try {
-      document.cookie = localeCookie(value, location.protocol === "https:");
-    } catch {
-      // The selected language stays active for this page.
-    }
-  }
+  return <LocaleContext value={context}>{children}</LocaleContext>;
+}
 
-  return <LocaleContext value={context}>
-    {children}
-    <select className="language-select" aria-label={context.messages.language} value={locale}
-      onChange={(event) => chooseLanguage(event.currentTarget.value)}>
-      {Object.entries(languageNames).map(([code, name]) =>
-        <option key={code} value={code} lang={code}>{name}</option>)}
-    </select>
-  </LocaleContext>;
+export function LanguageSelect() {
+  const { messages, locale, chooseLanguage } = useLocale();
+  return <select className="language-select" aria-label={messages.language} value={locale}
+    onChange={(event) => chooseLanguage(event.currentTarget.value)}>
+    {Object.entries(languageNames).map(([code, name]) =>
+      <option key={code} value={code} lang={code}>{name}</option>)}
+  </select>;
 }
 
 export function useLocale() {

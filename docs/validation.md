@@ -1,5 +1,11 @@
 # Validation de la refonte web
 
+## Première visite
+
+L’accueil présente une [démonstration animée](images/accueil-demo.webp) de 10,5 secondes. La page anime directement les découpes SVG d’une même illustration. Le fichier WebP sert uniquement à documenter le rendu. La démonstration ne demande aucun accès à la caméra et ne lance aucune recherche.
+
+Après `npm run build`, la commande `npm run test:e2e` vérifie les trois emplacements, la boucle, la pause au clavier et la version fixe. Elle couvre aussi l’annulation du sélecteur, les erreurs de lecture et de stockage, la reprise d’une pièce en cours, la restauration après rechargement et le conflit entre deux onglets. [Accueil sur ordinateur](images/accueil-desktop.webp) · [Accueil sur mobile](images/accueil-mobile.webp).
+
 ## Placement et historique
 
 Les essais d’interface simulent les réponses du worker et utilisent le vrai détourage et IndexedDB. Ils couvrent le glisser-déposer, la rotation et le redimensionnement à la souris et au toucher émulé. Ils vérifient aussi la reprise des brouillons et des propositions, le réenregistrement sans doublon et le rechargement. [Ajustement sur ordinateur](images/pose-ajustement-desktop.webp) · [Proposition incertaine sur mobile](images/pose-propositions-mobile.webp).
@@ -64,7 +70,7 @@ Le 4 décembre 2026, `curl -I` a confirmé que le site répondait sur `piecespot
 
 `PIECESPOT_BUNDLE_MODELS=1 npm run build` produit un export autonome contenant les deux ONNX vérifiés et les licences. Le build a aussi été testé avec une source HTTPS authentifiée en boucle locale. Il a accepté les vrais fichiers et rejeté un ONNX corrompu de même taille sans émettre de manifeste. Le schéma de Vercel et les chemins des en-têtes ont été contrôlés. [Déployer sur Vercel](installation.md#déployer-sur-vercel).
 
-`PIECESPOT_EXPORT_ONLY=1 npm run test:e2e` valide les huit parcours sur desktop et mobile émulé. La page affiche PieceSpot et propose de réessayer après une 404 sur le manifeste. Le code HTTP et le chemin sont disponibles dans la console. L’essai vérifie aussi qu’une nouvelle tentative peut réussir avec la même photo.
+`PIECESPOT_EXPORT_ONLY=1 npm run test:e2e` valide les parcours sur ordinateur et mobile émulé. La page affiche PieceSpot et propose de réessayer après une 404 sur le manifeste. Le code HTTP et le chemin sont disponibles dans la console. L’essai vérifie aussi qu’une nouvelle tentative peut réussir avec la même photo.
 
 `PIECESPOT_EXPORT_ONLY=1 FLEXGLUE_PERF_GATE=1 npm run test:flexglue` permet de reproduire les cinq essais qui ont réussi dans Chromium avec les ONNX pris uniquement dans `out/`. Sur le Dell XPS 13, les recherches à froid ont pris entre 24,5 et 25,5 s. La pièce suivante sur le même puzzle a pris 14,8 s.
 

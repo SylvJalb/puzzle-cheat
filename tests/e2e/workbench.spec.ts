@@ -68,8 +68,8 @@ test("détourage réel, navigation des poses simulées, confirmation et restaura
   await expect(page).toHaveTitle("PieceSpot");
   await expect(page.getByText("PieceSpot", { exact: true })).toBeVisible();
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /^https:\/\/piecespot\.com\/?$/);
-  await expect(page.getByRole("button", { name: "Importer l’image" })).toBeEnabled();
-  await page.screenshot({ path: info.outputPath("atelier-vide.png"), fullPage: true });
+  await expect(page.getByRole("button", { name: "Commencer" })).toBeEnabled();
+  await page.screenshot({ path: info.outputPath("accueil.png"), fullPage: true });
 
   await page.locator("#reference-input").setInputFiles(referencePath);
   const reference = page.getByAltText("Image de référence du puzzle");
@@ -131,7 +131,7 @@ test("détourage réel, navigation des poses simulées, confirmation et restaura
 test("ajuste la pose, reprend les brouillons et réenregistre une pièce sans doublon", async ({ page }, info) => {
   await workerFixture(page);
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "Importer l’image" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Commencer" })).toBeEnabled();
   await page.locator("#reference-input").setInputFiles(referencePath);
   await expect(page.getByAltText("Image de référence du puzzle")).toBeVisible();
   const pieceInput = page.locator("#piece-input");
@@ -230,7 +230,7 @@ test("ajuste la pose, reprend les brouillons et réenregistre une pièce sans do
 test("seule une nouvelle image valide et confirmée remplace le puzzle", async ({ page }) => {
   await workerFixture(page, fixture.slice(0, 1));
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "Importer l’image" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Commencer" })).toBeEnabled();
   await page.locator("#reference-input").setInputFiles(referencePath);
   await expect(page.getByAltText("Image de référence du puzzle")).toBeVisible();
   await page.locator("#piece-input").setInputFiles(await makePhoto(page));
@@ -262,7 +262,7 @@ test("seule une nouvelle image valide et confirmée remplace le puzzle", async (
 test("permet une autre photo après un résultat vide, un détourage raté ou un arrêt", async ({ page }) => {
   await workerFixture(page, [], 700);
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "Importer l’image" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Commencer" })).toBeEnabled();
   await page.locator("#reference-input").setInputFiles(referencePath);
   await expect(page.getByAltText("Image de référence du puzzle")).toBeVisible();
   await page.locator("#piece-input").setInputFiles(await makePhoto(page, { empty: true }));
@@ -288,7 +288,7 @@ test("les détails d’une recherche indisponible restent dans la console", asyn
   page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
   await page.context().route("**/models/flexglue-mobile.json", (route) => route.fulfill({ status: 404 }));
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "Importer l’image" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Commencer" })).toBeEnabled();
   await page.locator("#reference-input").setInputFiles(referencePath);
   await expect(page.getByAltText("Image de référence du puzzle")).toBeVisible();
   await page.locator("#piece-input").setInputFiles(await makePhoto(page));
@@ -314,7 +314,7 @@ test.describe("navigateur configuré en espagnol", () => {
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto("/");
     const picker = page.getByRole("combobox");
-    const importImage = page.getByRole("button", { name: "Importar imagen" });
+    const importImage = page.getByRole("button", { name: "Empezar" });
     await expect(importImage).toBeEnabled();
     await expect(page.locator("html")).toHaveAttribute("lang", "es");
     await expect(picker).toHaveAccessibleName("Idioma");
@@ -333,16 +333,21 @@ test.describe("navigateur configuré en espagnol", () => {
     expect(await context.cookies()).toHaveLength(0);
     await page.screenshot({ path: info.outputPath("selecteur-espagnol.png") });
 
-    await importImage.focus();
+    await picker.focus();
     await page.keyboard.press("Tab");
+    await expect(importImage).toBeFocused();
+    await page.keyboard.press("Tab");
+    if (info.project.name === "desktop") {
+      await expect(page.getByRole("button", { name: "Pausar la demostración" })).toBeFocused();
+      await page.keyboard.press("Tab");
+    }
     await expect(license).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(notices).toBeFocused();
-    await page.keyboard.press("Tab");
-    await expect(picker).toBeFocused();
+    await picker.focus();
     await page.keyboard.press("Home");
     await expect(picker).toHaveValue("fr");
-    await expect(page.getByRole("heading", { name: "Image de référence" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Chaque pièce/ })).toBeVisible();
     await expect(page.getByRole("link", { name: "Licence PieceSpot" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Licences tierces" })).toBeVisible();
     const saved = (await context.cookies()).find(({ name }) => name === localeCookieName);
@@ -357,8 +362,8 @@ test.describe("navigateur configuré en espagnol", () => {
     await expect(otherTab.getByRole("heading", { name: "Cette page est introuvable" })).toBeVisible();
     await otherTab.getByRole("combobox", { name: "Langue" }).selectOption("es");
     await expect(otherTab.getByRole("heading", { name: "Página no encontrada" })).toBeVisible();
-    await otherTab.getByRole("link", { name: "Volver al rompecabezas" }).click();
-    await expect(otherTab.getByRole("heading", { name: "Imagen de referencia" })).toBeVisible();
+    await otherTab.getByRole("link", { name: "Volver a PieceSpot" }).click();
+    await expect(otherTab.getByRole("heading", { name: /Cada pieza/ })).toBeVisible();
     expect(errors).toEqual([]);
   });
 });
@@ -372,7 +377,7 @@ test.describe("navigateur configuré dans une langue non prise en charge", () =>
     await page.goto("/");
     const picker = page.getByRole("combobox");
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
-    await expect(page.getByRole("heading", { name: "Reference image" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Every piece/ })).toBeVisible();
     await expect(page.getByRole("link", { name: "PieceSpot license" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Third-party notices" })).toBeVisible();
     await expect(picker).toHaveValue("en");
@@ -384,10 +389,10 @@ test.describe("navigateur configuré dans une langue non prise en charge", () =>
       });
     });
     await page.reload();
-    await expect(page.getByRole("button", { name: "Import image" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Get started" })).toBeEnabled();
     await picker.selectOption("es");
     await expect(page.locator("html")).toHaveAttribute("lang", "es");
-    await expect(page.getByRole("heading", { name: "Imagen de referencia" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Cada pieza/ })).toBeVisible();
   });
 });
 
@@ -395,8 +400,8 @@ test("traduit les messages en cours et conserve la pose lors du changement de la
   await workerFixture(page, fixture, 60_000);
   await page.goto("/");
   const picker = page.getByRole("combobox");
-  await expect(page.getByRole("button", { name: "Importer l’image" })).toBeEnabled();
-  const notice = page.getByRole("complementary").getByRole("alert");
+  await expect(page.getByRole("button", { name: "Commencer" })).toBeEnabled();
+  const notice = page.getByRole("main").getByRole("alert");
   await page.locator("#reference-input").setInputFiles({ name: "illisible.jpg", mimeType: "image/jpeg", buffer: Buffer.from("bad") });
   await expect(notice).toHaveText("Impossible de lire cette image. Essayez une autre photo.");
   await picker.selectOption("es");

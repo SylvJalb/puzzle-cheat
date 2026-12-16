@@ -23,11 +23,6 @@ h2 { font-size: clamp(1.7rem, 2.45vw, 2.25rem); }
 
 .masthead, .workbench { width: min(100% - 6rem, 1420px); margin-inline: auto; }
 .masthead { display: flex; justify-content: space-between; align-items: center; min-height: 78px; border-bottom: 1px solid var(--line); }
-.wordmark { display: flex; gap: .8rem; align-items: center; font: 400 1.36rem/1 var(--serif); letter-spacing: -.035em; }
-.brand-mark { position: relative; display: block; width: 23px; height: 23px; border: 1px solid var(--green); margin: 2px; }
-.brand-mark::before, .brand-mark::after { position: absolute; content: ""; background: var(--paper); border: 1px solid var(--green); }
-.brand-mark::before { width: 6px; height: 5px; inset: -6px auto auto 7px; border-bottom: 0; border-radius: 6px 6px 0 0; }
-.brand-mark::after { width: 5px; height: 6px; inset: 7px -1px auto auto; border-right: 0; border-radius: 6px 0 0 6px; }
 
 .workbench { display: grid; grid-template-columns: minmax(0, 1fr) minmax(17rem, 22rem); gap: clamp(2rem, 4vw, 4.5rem); padding-block: 3rem 4rem; }
 .reference, .guide { min-width: 0; }
@@ -35,6 +30,7 @@ h2 { font-size: clamp(1.7rem, 2.45vw, 2.25rem); }
 .piece-count { color: var(--muted); font-size: .79rem; white-space: nowrap; }
 .board {
   min-height: clamp(435px, 67vh, 760px);
+  overflow: clip;
   display: grid;
   place-items: center;
   position: relative;
@@ -45,13 +41,6 @@ h2 { font-size: clamp(1.7rem, 2.45vw, 2.25rem); }
   background-size: 30px 30px;
   background-position: center;
 }
-.board[data-filled="true"] { overflow: clip; }
-.board-empty { display: grid; place-items: center; gap: 1.15rem; color: var(--muted); font-size: .9rem; }
-.board-empty::before { position: absolute; inset: 16px; border: 1px dashed #b6b7a9; content: ""; pointer-events: none; }
-.image-mark { display: block; width: 70px; height: 56px; border: 1px solid #7d8b7c; position: relative; overflow: hidden; background: var(--mat); }
-.image-mark::after { content: ""; position: absolute; width: 44px; height: 44px; left: 22px; bottom: -27px; transform: rotate(45deg); border: 1px solid #7d8b7c; }
-.image-mark::before { content: ""; position: absolute; width: 34px; height: 34px; left: -7px; bottom: -22px; transform: rotate(45deg); border: 1px solid #7d8b7c; }
-.image-mark i { display: block; position: absolute; left: 17px; top: 11px; height: 9px; width: 9px; border-radius: 50%; border: 1px solid #7d8b7c; }
 .reference-image { position: relative; width: min(100%, calc(var(--ratio) * min(64vh, 735px))); aspect-ratio: var(--ratio); }
 .reference-photo { display: block; width: 100%; height: auto; box-shadow: 0 0 0 1px #34382a32, 0 6px 16px #262b241b; }
 .piece-overlay { position: absolute; display: block; padding: 0; border: 0; background: none; transform-origin: center; }
