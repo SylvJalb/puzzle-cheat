@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { defaultLocale } from "../src/i18n/locale";
 import { LocaleProvider } from "../src/ui/locale-provider";
 import "./styles.css";
+import "./landing.css";
 
 export const metadata: Metadata = {
   title: "PieceSpot",

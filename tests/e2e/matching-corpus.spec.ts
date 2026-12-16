@@ -57,7 +57,7 @@ for (const scene of matchingCorpus) {
     });
 
     await page.goto(origin);
-    await expect(page.getByRole("button", { name: "Importer l’image" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Commencer" })).toBeEnabled();
     await page.locator("#reference-input").setInputFiles({ name: "puzzle.jpg", mimeType: "image/jpeg", buffer: await readFile(scene.reference) });
     await expect(page.getByAltText("Image de référence du puzzle")).toHaveAttribute("src", /^blob:/);
     const search = page.getByRole("button", { name: "Rechercher sur le puzzle" });
